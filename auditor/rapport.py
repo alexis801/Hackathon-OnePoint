@@ -57,6 +57,7 @@ class Bilan:
     duree: float = 0.0
     date: datetime = field(default_factory=datetime.now)
     limites_generales: list[str] = field(default_factory=list)
+    redaction: object | None = None  # redacteur.Redaction : synthèse et priorités écrites par l'agent
 
 
 # --- numérotation --------------------------------------------------------------
@@ -167,35 +168,69 @@ def _phrases_synthese(constats: list[Constat], bilan: Bilan) -> str:
     return " ".join(phrases)
 
 
+def _chiffres(constats: list[Constat]) -> str:
+    """Les faits chiffrés de la synthèse : toujours calculés par le code, jamais par un agent."""
+    nb_emp = sum(len(c.emplacements) for c in constats)
+    critiques = sum(1 for c in constats if c.severite == "critique")
+    llm = sum(1 for c in constats if c.jugement == "llm")
+    return (
+        f"**{len(constats)} constats** ({nb_emp} emplacements), dont **{critiques} critiques**. "
+        f"Chaque constat cite un fichier et une ligne vérifiés par le code ; {llm} ont été confirmés par un agent "
+        f"LLM, {len(constats) - llm} sont des mesures d'outil."
+    )
+
+
+def _priorites(constats: list[Constat], bilan: Bilan) -> list[str]:
+    par_id = {c.id: c for c in constats}
+    red = bilan.redaction
+    if red is not None and getattr(red, "priorites", None):
+        lignes = []
+        for p in red.priorites:
+            c = par_id.get(p.id)
+            if c is None:
+                continue
+            e = c.emplacements[0]
+            lignes.append(f"1. [{c.id}](#{_ancre(c)}) · {c.titre} · {_emplacement(e.fichier, e.ligne)} · "
+                          f"**{c.severite}** — {p.raison}")
+        if lignes:
+            return lignes + ["", "<sub>Ordre et raisons rédigés par l'agent rédacteur ; tous les constats "
+                                 "critiques y figurent (garanti par le code).</sub>"]
+    critiques = [c for c in constats if c.severite == "critique"]
+    if not critiques:
+        return ["Aucun constat critique. Commencer par les constats **majeurs** de chaque axe."]
+    return [f"- [{c.id}](#{_ancre(c)}) · {c.titre} · {_emplacement(c.emplacements[0].fichier, c.emplacements[0].ligne)}"
+            for c in critiques]
+
+
 def rendre(constats: list[Constat], bilan: Bilan) -> str:
     md: list[str] = []
     md += [
         f"# Rapport d'audit · {bilan.depot}",
         "",
         f"- **Date** : {bilan.date:%d/%m/%Y %H:%M}",
-        f"- **Outil** : auditeur agentique de l'équipe (scanners déterministes + agents LLM juges"
-        + (" + enquêteur" if bilan.enqueteur else "") + ")",
+        "- **Outil** : auditeur agentique de l'équipe : scanners déterministes, agents juges"
+        + (", agents enquêteurs" if bilan.enqueteur else "")
+        + (", agent rédacteur" if bilan.redaction is not None else ""),
         f"- **Modèle** : `{bilan.modele}`",
         f"- **Axes** : accessibilité ({REFERENTIELS['accessibilite']}), sécurité ({REFERENTIELS['securite']}), "
         f"green IT ({REFERENTIELS['greenit']})",
         "",
         "## Synthèse",
         "",
-        _phrases_synthese(constats, bilan),
+    ]
+    if bilan.redaction is not None:
+        md += [bilan.redaction.synthese, "", _chiffres(constats)]
+    else:
+        md.append(_phrases_synthese(constats, bilan))
+    md += [
         "",
         _tableau_synthese(constats),
         "",
         "## À corriger en priorité",
         "",
+        *_priorites(constats, bilan),
+        "",
     ]
-    critiques = [c for c in constats if c.severite == "critique"]
-    if critiques:
-        for c in critiques:
-            e = c.emplacements[0]
-            md.append(f"- [{c.id}](#{_ancre(c)}) · {c.titre} · {_emplacement(e.fichier, e.ligne)}")
-    else:
-        md.append("Aucun constat critique. Commencer par les constats **majeurs** de chaque axe.")
-    md.append("")
 
     for axe in AXES:
         du_axe = [c for c in constats if c.axe == axe]

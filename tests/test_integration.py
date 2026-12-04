@@ -245,6 +245,8 @@ def test_bout_en_bout_avec_juge(tmp_path, monkeypatch):
     modules = {"accessibilite": faux_axe("accessibilite", candidats)}
 
     def repondre(consigne, message):
+        if "rédacteur" in consigne:
+            return json.dumps({"synthese": "x", "priorites": []})  # trop court : repli sur la synthèse calculée
         assert "Consigne accessibilite" in consigne
         return reponse_juge_json(vrai="a11y.autre" not in message, severite="critique")
 
@@ -253,7 +255,7 @@ def test_bout_en_bout_avec_juge(tmp_path, monkeypatch):
     assert set(regles) == {"a11y.img-sans-alt", "a11y.lourd"}  # le faux positif est écarté
     assert regles["a11y.img-sans-alt"]["jugement"] == "llm" and regles["a11y.img-sans-alt"]["severite"] == "critique"
     assert regles["a11y.lourd"]["jugement"] == "outil"
-    assert len(faux.appels) == 2  # le candidat certain n'est pas jugé
+    assert sum("rédacteur" not in c for c, _ in faux.appels) == 2  # le candidat certain n'est pas jugé
 
 
 def test_un_echec_du_modele_n_arrete_pas_l_audit(tmp_path, monkeypatch):
@@ -300,3 +302,63 @@ def test_enqueteur_constat_verifie_et_hallucination_rejetee(tmp_path, monkeypatc
                              axes=["securite"])
     assert [c["regle"] for c in constats] == ["sec.route-sans-auth"]
     assert constats[0]["source"].startswith("enqueteur:")
+
+
+# --- enquêteur par défaut et agent rédacteur -----------------------------------
+
+
+def test_enqueteur_actif_par_defaut_avec_un_modele_fort_seulement(tmp_path, monkeypatch):
+    modules = {"securite": faux_axe("securite", [])}
+    vide = lambda c, m: json.dumps({"constats": []})
+    _, _, faux = lancer(tmp_path, monkeypatch, modules, backend="claude-cli", reponses=vide, axes=["securite"])
+    assert any("auditeur de code expert" in c for c, _ in faux.appels)  # enquêteur lancé sans --enqueteur
+    _, _, faux = lancer(tmp_path, monkeypatch, modules, backend="ollama", reponses=vide, axes=["securite"])
+    assert not any("auditeur de code expert" in c for c, _ in faux.appels)
+    _, _, faux = lancer(tmp_path, monkeypatch, modules, backend="claude-cli", reponses=vide, axes=["securite"],
+                        avec_enqueteur=False)
+    assert not any("auditeur de code expert" in c for c, _ in faux.appels)
+
+
+def redaction_json(ids, synthese="Les failles d'injection dominent et exposent les données des membres. "
+                                  "Commencer par la sécurité (SEC-001)."):
+    return json.dumps({"synthese": synthese, "priorites": [{"id": i, "raison": "Urgent."} for i in ids]})
+
+
+def _constats_numerotes():
+    a = constat_enq().model_copy(update={"severite": "critique"})
+    b = constat_enq(ligne=3).model_copy(update={"severite": "mineure", "regle": "sec.autre"})
+    c = constat_enq(ligne=2).model_copy(update={"severite": "critique", "regle": "sec.troisieme"})
+    return numeroter([a, b, c])  # SEC-001 et SEC-002 critiques, SEC-003 mineur
+
+
+def test_redacteur_garde_l_ordre_et_rajoute_les_critiques_oublies():
+    from auditor import redacteur
+    brancher([redaction_json(["SEC-003", "SEC-001"])])
+    r = redacteur.rediger(_constats_numerotes())
+    # critiques d'abord (dans l'ordre de l'agent, puis l'oublié), puis le mineur choisi par l'agent
+    assert [p.id for p in r.priorites] == ["SEC-001", "SEC-002", "SEC-003"]
+
+
+@pytest.mark.parametrize("reponse", [
+    redaction_json(["SEC-001", "SEC-099"]),                                  # ID inventé dans les priorités
+    redaction_json(["SEC-001"], synthese="Voir SEC-042, le plus grave de tous les constats du dépôt."),  # dans la synthèse
+])
+def test_redacteur_rejete_un_id_invente(reponse):
+    from auditor import redacteur
+    brancher([reponse])
+    assert redacteur.rediger(_constats_numerotes()) is None
+
+
+def test_rapport_avec_redaction_garde_les_chiffres_du_code(tmp_path, monkeypatch):
+    modules = {"accessibilite": faux_axe("accessibilite", [cand()])}
+
+    def repondre(consigne, message):
+        if "rédacteur" in consigne:
+            return redaction_json(["A11Y-001"], synthese="L'accessibilité est le point faible : une image sans "
+                                                         "alternative exclut les lecteurs d'écran (A11Y-001).")
+        return reponse_juge_json()
+
+    md, _, _ = lancer(tmp_path, monkeypatch, modules, backend="ollama", reponses=repondre)
+    assert "L'accessibilité est le point faible" in md
+    assert "**1 constats** (1 emplacements)" in md       # chiffres calculés par le code
+    assert "1. [A11Y-001](#" in md and "agent rédacteur" in md

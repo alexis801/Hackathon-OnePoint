@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Audit agentique d'un dépôt : accessibilité, sécurité, green IT.
 
-    python audit.py <chemin-du-depot> [--axes accessibilite,securite,greenit] [--enqueteur]
+    python audit.py <chemin-du-depot> [--axes accessibilite,securite,greenit] [--enqueteur | --sans-enqueteur]
                                       [--paralleles 4] [--sortie rapports] [--sans-cache]
 
 Le modèle se choisit par la variable AUDIT_LLM (claude-cli | codex-cli | gemini-api | ollama | aucun),
@@ -25,7 +25,11 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Audit d'un dépôt de code : accessibilité, sécurité, green IT.")
     p.add_argument("depot", help="chemin du dépôt à auditer (jamais exécuté)")
     p.add_argument("--axes", default=",".join(AXES), help="axes séparés par des virgules (défaut : les trois)")
-    p.add_argument("--enqueteur", action="store_true", help="passe d'enquête avec un modèle fort")
+    enq = p.add_mutually_exclusive_group()
+    enq.add_argument("--enqueteur", dest="enqueteur", action="store_true", default=None,
+                     help="forcer la passe d'enquête (active par défaut avec claude-cli et codex-cli)")
+    enq.add_argument("--sans-enqueteur", dest="enqueteur", action="store_false",
+                     help="désactiver la passe d'enquête")
     p.add_argument("--paralleles", type=int, default=4, help="appels au juge en parallèle (forcé à 1 avec ollama)")
     p.add_argument("--sortie", default=str(RACINE / "rapports"), help="dossier des rapports")
     p.add_argument("--sans-cache", action="store_true", help="ignorer le cache des réponses du modèle")
