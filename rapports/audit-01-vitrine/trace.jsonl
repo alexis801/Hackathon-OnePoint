@@ -1,0 +1,63 @@
+{"t": 1796397835.069, "type": "debut", "depot": "audit-01-vitrine", "axes": ["accessibilite", "securite", "greenit"], "backend": "claude-cli:haiku", "enqueteur": true}
+{"t": 1796397835.069, "type": "inventaire", "fichiers": 16, "assets": 5, "generes": [], "manifestes": ["package.json"], "illisibles": []}
+{"t": 1796397835.083, "type": "scanner", "axe": "accessibilite", "candidats": 24, "certains": 2, "duree": 0.0}
+{"t": 1796397835.088, "type": "scanner", "axe": "securite", "candidats": 8, "certains": 2, "duree": 0.0}
+{"t": 1796397835.27, "type": "scanner", "axe": "greenit", "candidats": 41, "certains": 30, "duree": 0.18}
+{"t": 1796397838.674, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.img-sans-alt", "succes": true, "tentatives": 1, "duree": 3.4}
+{"t": 1796397838.848, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.img-sans-alt", "succes": true, "tentatives": 1, "duree": 3.57}
+{"t": 1796397841.794, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.img-sans-alt", "succes": true, "tentatives": 2, "duree": 6.52}
+{"t": 1796397842.814, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.img-sans-alt", "succes": true, "tentatives": 1, "duree": 4.14}
+{"t": 1796397844.548, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.img-sans-alt", "succes": true, "tentatives": 2, "duree": 9.27}
+{"t": 1796397845.807, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.champ-sans-label", "succes": true, "tentatives": 1, "duree": 4.01}
+{"t": 1796397847.604, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.champ-sans-label", "succes": true, "tentatives": 1, "duree": 4.79}
+{"t": 1796397849.494, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.champ-sans-label", "succes": true, "tentatives": 2, "duree": 10.65}
+{"t": 1796397850.295, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.champ-sans-label", "succes": true, "tentatives": 1, "duree": 4.49}
+{"t": 1796397851.255, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.champ-sans-label", "succes": true, "tentatives": 1, "duree": 3.65}
+{"t": 1796397851.653, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.champ-sans-label", "succes": true, "tentatives": 2, "duree": 7.1}
+{"t": 1796397854.623, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.titres", "succes": true, "tentatives": 1, "duree": 3.37}
+{"t": 1796397855.15, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.clic-sans-clavier", "succes": true, "tentatives": 1, "duree": 3.5}
+{"t": 1796397856.282, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.titres", "succes": true, "tentatives": 1, "duree": 6.79}
+{"t": 1796397859.679, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.titres", "succes": true, "tentatives": 2, "duree": 9.38}
+{"t": 1796397859.725, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.clic-sans-clavier", "succes": true, "tentatives": 1, "duree": 4.57}
+{"t": 1796397861.281, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.lien-vide", "succes": true, "tentatives": 1, "duree": 5.0}
+{"t": 1796397864.717, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.clic-sans-clavier", "succes": true, "tentatives": 1, "duree": 10.09}
+{"t": 1796397865.081, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.contraste", "succes": true, "tentatives": 1, "duree": 5.36}
+{"t": 1796397866.088, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.contraste", "succes": true, "tentatives": 1, "duree": 4.81}
+{"t": 1796397866.328, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.contraste", "succes": true, "tentatives": 1, "duree": 6.65}
+{"t": 1796397870.057, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.secret-en-dur", "succes": true, "tentatives": 1, "duree": 4.97}
+{"t": 1796397870.652, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.xss", "succes": true, "tentatives": 1, "duree": 4.56}
+{"t": 1796397871.482, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.focus-masque", "succes": true, "tentatives": 2, "duree": 6.76}
+{"t": 1796397872.579, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.cors-ouvert", "succes": true, "tentatives": 1, "duree": 6.25}
+{"t": 1796397875.494, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.dependance-vulnerable", "succes": true, "tentatives": 1, "duree": 5.44}
+{"t": 1796397875.689, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.dependance-vulnerable", "succes": true, "tentatives": 1, "duree": 5.04}
+{"t": 1796397876.337, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.dependance-vulnerable", "succes": true, "tentatives": 1, "duree": 4.85}
+{"t": 1796397881.572, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.dependance-lourde", "succes": true, "tentatives": 1, "duree": 5.88}
+{"t": 1796397884.875, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.dependance-lourde", "succes": true, "tentatives": 1, "duree": 9.38}
+{"t": 1796397885.121, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.dependance-lourde", "succes": true, "tentatives": 2, "duree": 12.54}
+{"t": 1796397890.614, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.dependance-lourde", "succes": true, "tentatives": 2, "duree": 14.28}
+{"t": 1796397891.202, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.compression-absente", "succes": true, "tentatives": 1, "duree": 6.08}
+{"t": 1796397894.568, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.dependance-lourde", "succes": false, "duree": 13.0, "erreur": "JSON invalide : 1 validation error for ReponseJuge\nprobleme\n  Field required [type=missing, input_value={'description': \"Le scann...imer la bibliothèque.'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing"}
+{"t": 1796397894.568, "type": "non_juge", "regle": "green.dependance-lourde", "fichier": "inscription.html", "ligne": 10, "erreur": "réponse invalide après relance : 1 validation error for ReponseJuge\nprobleme\n  Field required [type=missing, input_value={'description': \"Le scann...imer la bibliothèque.'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing"}
+{"t": 1796397896.11, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.requete-boucle", "succes": true, "tentatives": 1, "duree": 4.91}
+{"t": 1796397898.358, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.polling", "succes": true, "tentatives": 2, "duree": 7.74}
+{"t": 1796397900.422, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.service-tiers", "succes": true, "tentatives": 1, "duree": 5.85}
+{"t": 1796397902.466, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.ecouteur-couteux", "succes": true, "tentatives": 1, "duree": 6.36}
+{"t": 1796397903.85, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.dependance-lourde", "succes": true, "tentatives": 2, "duree": 18.97}
+{"t": 1796397926.748, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "accessibilite", "succes": true, "tentatives": 1, "duree": 22.89}
+{"t": 1796397926.749, "type": "enqueteur", "axe": "accessibilite", "sous_agent": "", "fichiers": 6, "lots": 1, "proposes": 10}
+{"t": 1796397956.968, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "securite", "succes": true, "tentatives": 1, "duree": 30.21}
+{"t": 1796397956.969, "type": "enqueteur", "axe": "securite", "sous_agent": "", "fichiers": 12, "lots": 1, "proposes": 9}
+{"t": 1796397975.047, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "greenit", "succes": true, "tentatives": 1, "duree": 18.07}
+{"t": 1796397975.047, "type": "enqueteur", "axe": "greenit", "sous_agent": "front", "fichiers": 11, "lots": 1, "proposes": 3}
+{"t": 1796397985.669, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "greenit", "succes": true, "tentatives": 1, "duree": 10.62}
+{"t": 1796397985.67, "type": "enqueteur", "axe": "greenit", "sous_agent": "back", "fichiers": 2, "lots": 1, "proposes": 2}
+{"t": 1796397985.67, "type": "doublon_enqueteur", "regle": "a11y.menu-etat-aria", "fichier": "index.html", "ligne": 19}
+{"t": 1796397985.671, "type": "rejet_enqueteur", "regle": "sec.secret-en-dur", "fichier": "js/config.js", "ligne": 9, "raison": "extrait introuvable à la ligne citée"}
+{"t": 1796397985.671, "type": "doublon_enqueteur", "regle": "sec.transport-non-chiffre", "fichier": "js/config.js", "ligne": 3}
+{"t": 1796397985.671, "type": "doublon_enqueteur", "regle": "sec.dependance-vulnerable", "fichier": "package.json", "ligne": 9}
+{"t": 1796397985.671, "type": "doublon_enqueteur", "regle": "green.dependance-inutilisee", "fichier": "index.html", "ligne": 12}
+{"t": 1796397985.671, "type": "doublon_enqueteur", "regle": "green.reflow-force", "fichier": "js/main.js", "ligne": 98}
+{"t": 1796397985.671, "type": "verification_enqueteur", "proposes": 24, "gardes": 18}
+{"t": 1796397995.427, "type": "llm", "backend": "claude-cli:haiku", "etape": "redacteur", "regle": "", "succes": true, "tentatives": 1, "duree": 9.75}
+{"t": 1796397995.427, "type": "redacteur", "priorites": ["SEC-001", "SEC-002", "GREEN-001", "GREEN-002", "SEC-004", "SEC-005", "A11Y-004", "SEC-003"]}
+{"t": 1796397995.433, "type": "fin", "constats": 42, "duree": 160.4, "compteurs": {"llm_appels": 55, "llm_erreurs": 1, "non_juges": 1, "doublons_enqueteur": 5, "rejets_enqueteur": 1}}

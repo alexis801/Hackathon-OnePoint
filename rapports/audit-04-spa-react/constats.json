@@ -1,0 +1,910 @@
+[
+  {
+    "id": "A11Y-001",
+    "axe": "accessibilite",
+    "regle": "a11y.clic-sans-clavier",
+    "titre": "Élément cliquable inutilisable au clavier",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "src/App.jsx",
+        "ligne": 28
+      },
+      {
+        "fichier": "src/App.jsx",
+        "ligne": 31
+      },
+      {
+        "fichier": "src/App.jsx",
+        "ligne": 29
+      },
+      {
+        "fichier": "src/components/FiltreCategorie.jsx",
+        "ligne": 14
+      },
+      {
+        "fichier": "src/components/FiltreCategorie.jsx",
+        "ligne": 19
+      },
+      {
+        "fichier": "src/components/FiltreCategorie.jsx",
+        "ligne": 21
+      }
+    ],
+    "probleme": "Les onglets de navigation principale sont des <div> avec onClick, sans rôle, sans tabindex et sans gestion du clavier. Un utilisateur clavier ou de lecteur d'écran ne peut donc pas atteindre ni activer Agenda, Statistiques ou Administration.",
+    "preuve": "src/App.jsx:28 : <div className={vue === \"agenda\" ? \"onglet actif\" : \"onglet\"} onClick={() => setVue(\"agenda\")}>Agenda</div>\nsrc/App.jsx:31 : <div className={vue === \"admin\" ? \"onglet actif\" : \"onglet\"} onClick={() => setVue(\"admin\")}>Administration</div>\nsrc/App.jsx:29 : <div className={vue === \"stats\" ? \"onglet actif\" : \"onglet\"} onClick={() => setVue(\"stats\")}>Statistiques</div>\nsrc/components/FiltreCategorie.jsx:14 : <div className=\"filtre-bouton\" onClick={() => setOuvert(!ouvert)}>\nsrc/components/FiltreCategorie.jsx:19 : <div className=\"filtre-option\" onClick={() => choisir(null)}>Toutes les catégories</div>\n… + 1 autres",
+    "correction": "Remplacer chaque <div> par un <button type='button'> ayant le même className et onClick. Le bouton gère alors nativement le focus, Entrée et Espace. Pour signaler l'onglet actif, ajouter aria-current='page' lorsque vue === 'agenda' (et de même pour les autres onglets).",
+    "reference": "WCAG 2.1.1 · RGAA 7.3",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-002",
+    "axe": "accessibilite",
+    "regle": "a11y.img-sans-alt",
+    "titre": "Image sans alternative textuelle",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/App.jsx",
+        "ligne": 26
+      },
+      {
+        "fichier": "src/components/Bandeau.jsx",
+        "ligne": 20
+      },
+      {
+        "fichier": "src/components/ListeEvenements.jsx",
+        "ligne": 29
+      }
+    ],
+    "probleme": "Le logo est une image porteuse d'identité (nom de l'application) sans alternative textuelle : un lecteur d'écran annoncera seulement « image » ou le nom de fichier, et l'utilisateur ne sait pas à quoi correspond cet élément.",
+    "preuve": "src/App.jsx:26 : <img src=\"/img/logo.svg\" className=\"logo\" />\nsrc/components/Bandeau.jsx:20 : <img key={image.src} src={image.src} className={i === courant ? \"visible\" : \"cachee\"} />\nsrc/components/ListeEvenements.jsx:29 : <img src={evenement.affiche} className=\"affiche\" />",
+    "correction": "Ajouter un alt décrivant la marque, par exemple : <img src=\"/img/logo.svg\" className=\"logo\" alt=\"Nom de l'application\" />. Remplacer « Nom de l'application » par le nom réel. Si le logo est répété à côté d'un texte identique, alt=\"\" serait acceptable.",
+    "reference": "WCAG 1.1.1 · RGAA 1.1",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-003",
+    "axe": "accessibilite",
+    "regle": "a11y.champ-sans-label",
+    "titre": "Champ de formulaire sans étiquette",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/components/Connexion.jsx",
+        "ligne": 37
+      },
+      {
+        "fichier": "src/components/Connexion.jsx",
+        "ligne": 44
+      }
+    ],
+    "probleme": "Le champ e-mail de connexion n'a ni libellé, ni aria-label, ni aria-labelledby, ni id permettant un <label for>. Le placeholder disparaît à la saisie et n'est pas annoncé de façon fiable par les lecteurs d'écran, donc un utilisateur non voyant ne sait pas quoi saisir.",
+    "preuve": "<input",
+    "correction": "Ajouter un libellé visible associé par id : `<label htmlFor=\"email-connexion\">Adresse e-mail</label>` puis `<input id=\"email-connexion\" type=\"email\" autoComplete=\"email\" ... />`. Si un libellé visible est impossible, utiliser `aria-label=\"Adresse e-mail\"` sur l'input.",
+    "reference": "WCAG 1.3.1, 4.1.2 · RGAA 11.1",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-004",
+    "axe": "accessibilite",
+    "regle": "a11y.contraste",
+    "titre": "Contraste de texte insuffisant",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/styles/app.css",
+        "ligne": 90
+      },
+      {
+        "fichier": "src/styles/app.css",
+        "ligne": 130
+      }
+    ],
+    "probleme": "Le texte des dates et lieux (#9aa5b1 sur fond blanc, soit 2,50:1) est en dessous du seuil de 4,5:1 exigé pour du texte courant. Corps en 0,85rem, il est difficile à lire pour les malvoyants et dans des conditions de faible luminosité.",
+    "preuve": "src/styles/app.css:90 : color: #9aa5b1;\nsrc/styles/app.css:130 : color: #b0b8c1;",
+    "correction": "Foncer la couleur pour atteindre au moins 4,5:1, par exemple `color: #595959;` (environ 7:1 sur fond blanc). Vérifier ensuite le ratio réel avec le fond effectivement utilisé.",
+    "reference": "WCAG 1.4.3 · RGAA 3.2",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-005",
+    "axe": "accessibilite",
+    "regle": "a11y.carrousel-sans-controle",
+    "titre": "Bandeau qui défile automatiquement sans moyen de l'arrêter",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/components/Bandeau.jsx",
+        "ligne": 13
+      }
+    ],
+    "probleme": "Le bandeau change de contenu toutes les 3 secondes sans aucun bouton pause/arrêt et sans prise en compte des préférences utilisateur. C'est un contenu en mouvement qui démarre seul (critère WCAG 2.2.2). Le texte change aussi sans annonce.",
+    "preuve": "const minuteur = setInterval(() => setCourant((c) => (c + 1) % IMAGES.length), 3000);",
+    "correction": "Ajouter un bouton pause/lecture accessible au clavier, ou n'afficher qu'une image statique par défaut. Arrêter la rotation si prefers-reduced-motion est actif.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-006",
+    "axe": "accessibilite",
+    "regle": "a11y.bouton-vide",
+    "titre": "Bouton sans intitulé accessible",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/components/BoutonIcone.jsx",
+        "ligne": 3
+      }
+    ],
+    "probleme": "Le bouton ne contient que l'icône `<i>`, sans texte, sans aria-label et sans title. Un lecteur d'écran annonce donc un bouton sans nom, et l'action reste inconnue pour un utilisateur non voyant.",
+    "preuve": "<button type=\"button\" className=\"bouton-icone\" onClick={onClick}>",
+    "correction": "Ajouter une prop de libellé (par exemple `label`) et l'utiliser comme aria-label, puis masquer l'icône aux technologies d'assistance : `<button type=\"button\" className=\"bouton-icone\" onClick={onClick} aria-label={label}>` et `<i className={\"fa \" + icone} aria-hidden=\"true\"></i>`.",
+    "reference": "WCAG 4.1.2 · RGAA 11.9",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-007",
+    "axe": "accessibilite",
+    "regle": "a11y.graphique-sans-alternative",
+    "titre": "Graphique sans alternative textuelle",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/components/Graphique.jsx",
+        "ligne": 41
+      }
+    ],
+    "probleme": "Les données de fréquentation sont uniquement présentées dans un canvas Chart.js, qui n'est pas lisible par les lecteurs d'écran. Il n'existe ni texte alternatif, ni résumé, ni tableau de données équivalent.",
+    "preuve": "<Bar data={donnees} />",
+    "correction": "Ajouter un tableau de données équivalent (visible ou masqué visuellement) ou un résumé textuel, et un aria-label ou role=\"img\" décrivant le graphique sur le conteneur.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-008",
+    "axe": "accessibilite",
+    "regle": "a11y.focus-invisible",
+    "titre": "Indicateur de focus supprimé globalement",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/styles/app.css",
+        "ligne": 15
+      }
+    ],
+    "probleme": "La règle *:focus supprime le contour et l'ombre de focus sur tous les éléments, avec !important. Les éléments interactifs (onglets, filtres, boutons) n'ont alors plus aucun indicateur visible au clavier. Les éléments non focusables comme les div cliquables aggravent le problème (critère WCAG 2.4.7). La règle automatique « outline supprimé » n'a pas remonté ce cas.",
+    "preuve": "outline: none !important;",
+    "correction": "Retirer cette règle globale. Si un style personnalisé est souhaité, fournir un indicateur de focus visible, par exemple :focus-visible { outline: 3px solid var(--bleu); outline-offset: 2px; }.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-009",
+    "axe": "accessibilite",
+    "regle": "a11y.lang-manquant",
+    "titre": "Langue de la page non déclarée",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 2
+      }
+    ],
+    "probleme": "Langue de la page non déclarée (<html> sans attribut lang).",
+    "preuve": "<html>",
+    "correction": "Déclarer la langue principale : <html lang=\"fr\">.",
+    "reference": "WCAG 3.1.1 · RGAA 8.3",
+    "source": "scanner:accessibilite",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "A11Y-010",
+    "axe": "accessibilite",
+    "regle": "a11y.animation-infinie",
+    "titre": "Animation infinie sans possibilité de la désactiver",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "src/styles/app.css",
+        "ligne": 115
+      }
+    ],
+    "probleme": "Le bouton icône pulse en continu, sans respect de prefers-reduced-motion et sans moyen de l'arrêter. Le mouvement dure plus de 5 secondes et démarre automatiquement (critère WCAG 2.2.2 et 2.3.3).",
+    "preuve": "animation: pulsation 1.5s infinite;",
+    "correction": "Limiter l'animation, la supprimer dans un @media (prefers-reduced-motion: reduce), ou ne l'utiliser que pour signaler un changement ponctuel.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-001",
+    "axe": "securite",
+    "regle": "sec.deploiement-pull-request-target",
+    "titre": "Code de PR non fiable exécuté avec les secrets FTP",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": ".github/workflows/deploy.yml",
+        "ligne": 4
+      }
+    ],
+    "probleme": "Le déclencheur pull_request_target donne accès aux secrets du dépôt. Le checkout ref: github.event.pull_request.head.sha (ligne 15) récupère le code de la PR, puis npm install et npm run build l'exécutent. Une PR venant d'un fork peut donc exécuter du code arbitraire avec FTP_USER et FTP_PASSWORD, et l'étape de déploiement envoie ce code sur l'hébergement de production.",
+    "preuve": "pull_request_target:",
+    "correction": "Ne pas combiner pull_request_target avec un checkout du code de la PR. Utiliser pull_request, ou séparer la construction (sans secrets) du déploiement, qui ne doit se faire que sur push vers main.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-002",
+    "axe": "securite",
+    "regle": "sec.jeton-admin-expose-client",
+    "titre": "Jeton administrateur embarqué dans le bundle client",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "src/api.js",
+        "ligne": 19
+      }
+    ],
+    "probleme": "adminApi envoie ADMIN_TOKEN depuis le navigateur. Tout visiteur peut lire ce jeton dans le bundle JavaScript (config.js) ou dans les requêtes réseau, puis appeler directement l'API admin (liste des inscriptions avec e-mails et téléphones, suppression). Le contrôle côté client de App.jsx n'offre aucune protection.",
+    "preuve": "headers: { Authorization: \"Bearer \" + ADMIN_TOKEN },",
+    "correction": "Retirer le jeton du front. Les opérations d'administration doivent passer par une authentification propre à chaque utilisateur, vérifiée côté serveur, avec des jetons de session révocables.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-003",
+    "axe": "securite",
+    "regle": "sec.secret-en-dur",
+    "titre": "Secret en dur dans le code",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "src/config.js",
+        "ligne": 4
+      }
+    ],
+    "probleme": "La constante ADMIN_TOKEN, un jeton de compte de service qui ressemble à un JWT réel (préfixe eyJh), est écrite en dur dans src/config.js et exportée. Quiconque lit le code ou l'historique peut l'utiliser pour accéder à l'espace d'administration, et si ce fichier est embarqué dans le front, le jeton est visible par tous les visiteurs.",
+    "preuve": "export const ADMIN_TOKEN = \"eyJh****\";",
+    "correction": "Révoquer et régénérer ce jeton côté fournisseur, puis le retirer du code : lire la valeur via une variable d'environnement côté serveur (`process.env.ADMIN_TOKEN`) plutôt que de l'exporter depuis un module front. Si l'espace d'administration tourne dans le navigateur, déplacer l'appel vers un backend qui détient le jeton, et purger l'historique du dépôt s'il est versionné.",
+    "reference": "OWASP A02 / A07, CWE-798",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-004",
+    "axe": "securite",
+    "regle": "sec.dependance-vulnerable",
+    "titre": "Dépendance avec une vulnérabilité connue",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "package.json",
+        "ligne": 17
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 18
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 13
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 25
+      }
+    ],
+    "probleme": "La dépendance lodash en 4.17.20, déclarée dans `dependencies` donc utilisée en production, est affectée par CVE-2021-23337 (injection de commande via `_.template`). Si une chaîne issue de req.* ou d'un formulaire atteint `_.template`, un attaquant peut exécuter du code ; sans cet usage, l'impact reste limité.",
+    "preuve": "package.json:17 : \"lodash\": \"4.17.20\",\npackage.json:18 : \"moment\": \"2.29.1\",\npackage.json:13 : \"axios\": \"0.21.1\",\npackage.json:25 : \"vite\": \"5.4.11\"",
+    "correction": "Passer lodash à la version 4.17.21 ou plus récente : `\"lodash\": \"4.17.21\"`, puis relancer `npm install` et les tests, et vérifier qu'aucune entrée utilisateur n'est passée à `_.template`.",
+    "reference": "OWASP A06, CVE-2021-23337",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-005",
+    "axe": "securite",
+    "regle": "sec.secret-journalise-ci",
+    "titre": "Mot de passe FTP affiché dans les logs CI",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": ".github/workflows/deploy.yml",
+        "ligne": 26
+      }
+    ],
+    "probleme": "Le script écrit le mot de passe FTP dans la sortie du job. GitHub masque les secrets, mais la valeur reste exposée si elle est transformée ou découpée, et ce log est visible par quiconque peut lire les runs (notamment depuis une PR).",
+    "preuve": "echo \"Connexion FTP avec ${{ secrets.FTP_USER }} / ${{ secrets.FTP_PASSWORD }}\"",
+    "correction": "Supprimer cette ligne d'echo. Ne pas afficher les identifiants dans les logs.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-006",
+    "axe": "securite",
+    "regle": "sec.controle-acces-client",
+    "titre": "Rôle administrateur lu depuis localStorage",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/App.jsx",
+        "ligne": 30
+      }
+    ],
+    "probleme": "Le rôle est lu depuis localStorage (App.jsx:16), que l'utilisateur peut modifier. Il suffit de changer role en admin pour afficher l'espace d'administration et son composant Administration. La protection repose uniquement sur l'interface.",
+    "preuve": "{utilisateur && utilisateur.role === \"admin\" && (",
+    "correction": "Vérifier le rôle côté serveur pour chaque requête. Ne pas se fier aux données stockées dans le navigateur pour décider des droits.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-007",
+    "axe": "securite",
+    "regle": "sec.xss",
+    "titre": "Rendu HTML non échappé d'une valeur dynamique",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/components/ListeEvenements.jsx",
+        "ligne": 34
+      }
+    ],
+    "probleme": "La valeur `evenement.description`, qui vient des données des événements (probablement saisies par les associations ou récupérées d'une API), est injectée telle quelle dans le DOM via `dangerouslySetInnerHTML` sans assainissement. Une description contenant du script ou un gestionnaire d'événement HTML s'exécuterait chez chaque visiteur, ce qui constitue une XSS stockée.",
+    "preuve": "            <div className=\"description\" dangerouslySetInnerHTML={{ __html: evenement.description }} />",
+    "correction": "Afficher la valeur comme texte, que React échappe : `<div className=\"description\">{evenement.description}</div>`. Si du HTML mis en forme est nécessaire, assainir d'abord avec `dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(evenement.description) }}`.",
+    "reference": "OWASP A03, CWE-79",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-008",
+    "axe": "securite",
+    "regle": "sec.http-en-clair",
+    "titre": "API appelée en HTTP clair",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/config.js",
+        "ligne": 1
+      }
+    ],
+    "probleme": "Les identifiants (e-mail et mot de passe envoyés à /auth/connexion) et le jeton Bearer transitent en clair. Un attaquant sur le réseau peut les intercepter ou les modifier.",
+    "preuve": "export const API_URL = \"http://api.maison-assos.example/v1\";",
+    "correction": "Utiliser HTTPS pour l'API et forcer la redirection HTTP vers HTTPS côté serveur.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-009",
+    "axe": "securite",
+    "regle": "sec.docker-root",
+    "titre": "Conteneur exécuté en root",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "Dockerfile",
+        "ligne": 1
+      }
+    ],
+    "probleme": "Le conteneur s'exécute en root, car l'image `node:latest` n'a pas d'instruction USER et le Dockerfile n'en ajoute pas. Si l'application est compromise, l'attaquant obtient les droits root dans le conteneur, ce qui facilite une évasion ou des écritures indésirables sur les volumes montés. L'impact reste limité car il s'agit d'une image de développement (serveur Vite).",
+    "preuve": "FROM node:latest",
+    "correction": "Faire tourner le conteneur avec l'utilisateur `node` (UID 1000), fourni par l'image officielle, en plaçant `USER node` avant `npm install` et en copiant les fichiers avec `COPY --chown=node:node . .` pour que le serveur de dev puisse écrire son cache. Épingler aussi une version précise de l'image (par exemple `node:20-alpine`) au lieu de `latest`.",
+    "reference": "OWASP A05, CWE-250",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-010",
+    "axe": "securite",
+    "regle": "sec.serveur-dev-en-production",
+    "titre": "Serveur de développement Vite lancé dans le conteneur",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "Dockerfile",
+        "ligne": 8
+      }
+    ],
+    "probleme": "Le serveur de dev Vite est exposé sur toutes les interfaces. Il n'est pas conçu pour la production et peut divulguer des fichiers du projet selon sa version.",
+    "preuve": "CMD [\"npm\", \"run\", \"dev\", \"--\", \"--host\", \"0.0.0.0\"]",
+    "correction": "Construire l'application (vite build) et la servir avec un serveur statique dédié, sans dépendances de développement.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-011",
+    "axe": "securite",
+    "regle": "sec.script-tiers-sans-sri",
+    "titre": "Scripts tiers chargés sans intégrité (SRI)",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 9
+      }
+    ],
+    "probleme": "Le script est chargé depuis un domaine tiers sans attribut integrity. S'il est compromis, il s'exécute dans le contexte de l'application et peut voler le jeton de session.",
+    "preuve": "<script src=\"https://static.hotjar.example/c/hotjar-3812044.js?sv=6\"></script>",
+    "correction": "Limiter les scripts tiers au strict nécessaire, ajouter une politique Content-Security-Policy, et utiliser integrity lorsque le fournisseur le permet.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-012",
+    "axe": "securite",
+    "regle": "sec.journalisation-donnees",
+    "titre": "Réponses API journalisées dans la console",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "src/api.js",
+        "ligne": 13
+      }
+    ],
+    "probleme": "Chaque réponse est affichée dans la console, y compris les données personnelles (inscriptions, e-mails, téléphones) et les données d'authentification renvoyées par l'API.",
+    "preuve": "console.log(\"API\", reponse.config.url, reponse.data);",
+    "correction": "Supprimer ce log, ou le limiter au développement.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-013",
+    "axe": "securite",
+    "regle": "sec.jeton-localstorage",
+    "titre": "Jeton de session stocké dans localStorage",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "src/components/Connexion.jsx",
+        "ligne": 13
+      }
+    ],
+    "probleme": "Le jeton est accessible à tout script de la page. Combiné au rendu HTML non échappé (ListeEvenements.jsx), une faille XSS permettrait de le voler.",
+    "preuve": "localStorage.setItem(\"jeton\", data.jeton);",
+    "correction": "Utiliser un cookie HttpOnly, Secure, SameSite pour la session, ou au minimum corriger les XSS.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-014",
+    "axe": "securite",
+    "regle": "sec.sourcemap-production",
+    "titre": "Sourcemaps publiés en production",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "vite.config.js",
+        "ligne": 11
+      }
+    ],
+    "probleme": "Les fichiers .map sont générés et envoyés avec dist sur l'hébergement, ce qui expose le code source complet de l'application.",
+    "preuve": "sourcemap: true,",
+    "correction": "Désactiver les sourcemaps en production ou ne pas les déployer.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-001",
+    "axe": "greenit",
+    "regle": "green.image-lourde",
+    "titre": "Images et médias trop lourds",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "public/img/bandeau-1.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/bandeau-2.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/bandeau-3.png",
+        "ligne": null
+      }
+    ],
+    "probleme": "Images et médias trop lourds (3,1 Mo, PNG, 1920×800 px).",
+    "preuve": "public/img/bandeau-1.png : 3,1 Mo, PNG, 1920×800 px\npublic/img/bandeau-2.png : 3,8 Mo, PNG, 1920×800 px\npublic/img/bandeau-3.png : 3,8 Mo, PNG, 1920×800 px",
+    "correction": "Redimensionner l'image à sa taille d'affichage (×2 au plus pour les écrans haute densité), la convertir en WebP ou AVIF et la compresser (qualité 75-80) : gain typique de 70 à 90 %.",
+    "reference": "RGESN 5.2",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-002",
+    "axe": "greenit",
+    "regle": "green.requete-en-boucle",
+    "titre": "Effet sans tableau de dépendances : rechargement des événements à chaque rendu",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "src/components/ListeEvenements.jsx",
+        "ligne": 12
+      }
+    ],
+    "probleme": "Le useEffect n'a pas de second argument (tableau de dépendances, fermé en ligne 13 par `});`). Il s'exécute donc après chaque rendu. Or setEvenements provoque un nouveau rendu, qui relance l'effet : les données sont redemandées au serveur en boucle.",
+    "preuve": "api.get(\"/evenements\").then((reponse) => setEvenements(reponse.data));",
+    "correction": "Ajouter un tableau de dépendances vide `[]` (ou `[categorie]` si le filtrage doit passer par le serveur) à l'appel useEffect de la ligne 11-13.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-003",
+    "axe": "greenit",
+    "regle": "green.dependance-lourde",
+    "titre": "Bibliothèques lourdes pour quelques usages",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "package.json",
+        "ligne": 13
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 16
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 17
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 18
+      }
+    ],
+    "probleme": "`axios` 0.21.1 est ajouté comme dépendance de production pour seulement 2 appels dans `src/api.js`, ce qui alourdit le bundle sans bénéfice proportionné. La version 0.21.1 est aussi ancienne et exposée à des failles connues, comme CVE-2023-45857 (fuite du jeton XSRF avant 1.6.0).",
+    "preuve": "package.json:13 : \"axios\": \"0.21.1\",\npackage.json:16 : \"jquery\": \"3.6.0\",\npackage.json:17 : \"lodash\": \"4.17.20\",\npackage.json:18 : \"moment\": \"2.29.1\",",
+    "correction": "Remplacer les deux appels de `src/api.js` par `fetch` natif (poids ajouté : 0 Ko), puis retirer `axios` de `package.json`. Si axios doit rester, le passer au moins à une version 1.x récente, car 0.21.1 n'est plus maintenue.",
+    "reference": "RGESN 3.1",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-004",
+    "axe": "greenit",
+    "regle": "green.format-image",
+    "titre": "Format d'image inadapté au contenu",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "public/img/bandeau-1.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/bandeau-2.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/bandeau-3.png",
+        "ligne": null
+      }
+    ],
+    "probleme": "Format d'image inadapté au contenu (PNG RGB sans transparence (photo probable), 1920×800 px, 3,1 Mo).",
+    "preuve": "public/img/bandeau-1.png : PNG RGB sans transparence (photo probable), 1920×800 px, 3,1 Mo\npublic/img/bandeau-2.png : PNG RGB sans transparence (photo probable), 1920×800 px, 3,8 Mo\npublic/img/bandeau-3.png : PNG RGB sans transparence (photo probable), 1920×800 px, 3,8 Mo",
+    "correction": "Pour une photo, utiliser WebP ou AVIF (ou JPEG à défaut) : le PNG est sans perte et pèse souvent 3 à 5 fois plus. Garder le PNG pour les logos et images avec transparence.",
+    "reference": "RGESN 5.1",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-005",
+    "axe": "greenit",
+    "regle": "green.service-tiers",
+    "titre": "Services tiers chargés sans action de l'utilisateur",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 8
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 10
+      }
+    ],
+    "probleme": "Trois traceurs tiers (Google Tag Manager/Analytics, Hotjar, Facebook Pixel) sont chargés à chaque ouverture de la page, sans action de l'utilisateur. Cela ajoute des requêtes réseau et du temps de script à chaque visite, et pose un problème de consentement (RGPD).",
+    "preuve": "index.html:8 : <script src=\"https://www.googletagmanager.com/gtag/js?id=G-4KD82LQZ1M\"></script>\nindex.html:10 : <script src=\"https://connect.facebook.net/fr_FR/fbevents.js\"></script>",
+    "correction": "Supprimer les traceurs non indispensables, ou ne les charger qu'après consentement explicite de l'utilisateur (bandeau de consentement, puis injection dynamique du script). Si un traceur reste nécessaire, l'utiliser en version différée (`async` ou `defer`) plutôt qu'en balise bloquante, et envisager une mesure d'audience sans cookie, côté serveur ou via un outil auto-hébergé.",
+    "reference": "RGESN 4.4",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-006",
+    "axe": "greenit",
+    "regle": "green.dockerfile-serveur-dev",
+    "titre": "Le conteneur lance le serveur de développement au lieu d'un build statique",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "Dockerfile",
+        "ligne": 8
+      }
+    ],
+    "probleme": "En production, le conteneur exécute le serveur Vite de développement, qui transforme les modules à la volée et consomme plus de CPU et de mémoire qu'un simple service de fichiers statiques. Il n'y a pas d'étape de build dans l'image.",
+    "preuve": "CMD [\"npm\", \"run\", \"dev\", \"--\", \"--host\", \"0.0.0.0\"]",
+    "correction": "Construire l'application dans une étape dédiée (npm run build) puis servir le dossier dist/ avec un serveur statique léger, par exemple via un Dockerfile multi-étapes.",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-007",
+    "axe": "greenit",
+    "regle": "green.module-charge-partout",
+    "titre": "Bibliothèque de graphiques chargée sur toutes les pages",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "src/App.jsx",
+        "ligne": 7
+      }
+    ],
+    "probleme": "Graphique est importé statiquement, ce qui inclut chart.js et react-chartjs-2 dans le bundle principal. Ces bibliothèques ne servent que sur l'onglet Statistiques, mais sont téléchargées et analysées dès la première visite de l'agenda. Même remarque pour Administration (ligne 9).",
+    "preuve": "import Graphique from \"./components/Graphique\";",
+    "correction": "Charger le composant à la demande avec React.lazy et Suspense (`const Graphique = lazy(() => import(\"./components/Graphique\"))`), afin que chart.js ne soit téléchargé que lorsque l'onglet Statistiques est ouvert.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-008",
+    "axe": "greenit",
+    "regle": "green.script-bloquant",
+    "titre": "Scripts bloquants dans l'en-tête de la page",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 8
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 9
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 10
+      }
+    ],
+    "probleme": "Scripts bloquants dans l'en-tête de la page (`<script src>` dans `<head>` sans `defer` ni `async`).",
+    "preuve": "index.html:8 : <script src=\"https://www.googletagmanager.com/gtag/js?id=G-4KD82LQZ1M\"></script>\nindex.html:9 : <script src=\"https://static.hotjar.example/c/hotjar-3812044.js?sv=6\"></script>\nindex.html:10 : <script src=\"https://connect.facebook.net/fr_FR/fbevents.js\"></script>",
+    "correction": "Ajouter `defer` aux scripts de l'en-tête (ou les placer en fin de `<body>`) : la page s'affiche sans attendre leur téléchargement.",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-009",
+    "axe": "greenit",
+    "regle": "green.image-base-lourde",
+    "titre": "Image de base non figée et volumineuse",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "Dockerfile",
+        "ligne": 1
+      }
+    ],
+    "probleme": "La balise latest est non figée et pointe vers une image complète, lourde à télécharger et à stocker. Chaque reconstruction peut aussi tirer une version différente, ce qui gâche le cache et réduit la reproductibilité.",
+    "preuve": "FROM node:latest",
+    "correction": "Utiliser une variante slim ou alpine d'une version LTS précise, par exemple node:20-alpine, et adapter la version aux besoins du projet.",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-010",
+    "axe": "greenit",
+    "regle": "green.cache-couches-docker",
+    "titre": "Copie de tout le contexte avant npm install, ce qui invalide le cache des dépendances",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "Dockerfile",
+        "ligne": 4
+      }
+    ],
+    "probleme": "Le code source est copié avant l'installation des dépendances. Chaque modification d'un fichier invalide la couche npm install, qui est alors rejouée intégralement. Sans .dockerignore visible, node_modules et dist/ sont aussi envoyés dans le contexte de build.",
+    "preuve": "COPY . .",
+    "correction": "Copier d'abord package.json et package-lock.json, exécuter npm ci, puis copier le reste du code. Ajouter un .dockerignore qui exclut node_modules et dist.",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-011",
+    "axe": "greenit",
+    "regle": "green.dossier-genere",
+    "titre": "Dossiers générés versionnés dans le dépôt",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "dist/",
+        "ligne": null
+      }
+    ],
+    "probleme": "Dossiers générés versionnés dans le dépôt (`dist/` est présent et absent du .gitignore).",
+    "preuve": "`dist/` est présent et absent du .gitignore",
+    "correction": "Retirer `dist/` du dépôt (`git rm -r --cached dist/`) et l'ajouter au `.gitignore` : il se régénère à l'installation ou à la compilation.",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-012",
+    "axe": "greenit",
+    "regle": "green.polices",
+    "titre": "Trop de polices de caractères téléchargées",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 7
+      }
+    ],
+    "probleme": "Trop de polices de caractères téléchargées (3 familles Google Fonts (Poppins, Merriweather, Caveat), 14 graisses demandées).",
+    "preuve": "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Poppins:wght@100;200;300;400;500;600;700;800;900&family=Merriweather:wght@300;400;700;900&family=Caveat&display=swap\" />",
+    "correction": "Se limiter à 1 ou 2 familles et aux graisses réellement utilisées (400 et 700 en général), préférer les polices système (`font-family: system-ui, sans-serif`) ou auto-héberger en WOFF2 avec `font-display: swap`.",
+    "reference": "RGESN 4.8",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-013",
+    "axe": "greenit",
+    "regle": "green.minuteur-onglet-cache",
+    "titre": "Carrousel actif en permanence, même onglet caché",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "src/components/Bandeau.jsx",
+        "ligne": 13
+      }
+    ],
+    "probleme": "Le carrousel tourne toutes les 3 secondes sans interruption, même quand l'onglet est masqué. Chaque tick provoque un rendu inutile et une animation de fondu.",
+    "preuve": "const minuteur = setInterval(() => setCourant((c) => (c + 1) % IMAGES.length), 3000);",
+    "correction": "Suspendre le minuteur quand document.hidden est vrai (écouter l'événement visibilitychange), ou utiliser l'API Page Visibility avant de relancer setInterval.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-014",
+    "axe": "greenit",
+    "regle": "green.polling-onglet-cache",
+    "titre": "Interrogation périodique du serveur sans contrôle de visibilité",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "src/components/Graphique.jsx",
+        "ligne": 16
+      }
+    ],
+    "probleme": "Les statistiques sont redemandées au serveur à intervalle fixe, y compris lorsque l'onglet est caché ou que l'utilisateur ne regarde pas le graphique.",
+    "preuve": "const minuteur = setInterval(charger, RAFRAICHISSEMENT_MS);",
+    "correction": "Ne rafraîchir que si document.visibilityState === 'visible' (ou arrêter le minuteur sur visibilitychange), et envisager un rafraîchissement à la demande.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-015",
+    "axe": "greenit",
+    "regle": "green.image-hors-viewport",
+    "titre": "Affiches chargées sans chargement différé",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "src/components/ListeEvenements.jsx",
+        "ligne": 29
+      }
+    ],
+    "probleme": "Toutes les affiches de la liste sont téléchargées immédiatement, y compris celles situées hors de l'écran. L'attribut loading n'est pas utilisé.",
+    "preuve": "<img src={evenement.affiche} className=\"affiche\" />",
+    "correction": "Ajouter loading=\"lazy\" (et des dimensions width/height pour éviter les décalages de mise en page) à l'élément img.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-016",
+    "axe": "greenit",
+    "regle": "green.animation-infinie",
+    "titre": "Animation infinie sur chaque bouton icône",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "src/styles/app.css",
+        "ligne": 115
+      }
+    ],
+    "probleme": "La classe .bouton-icone (bouton favori de chaque carte, bouton de retour en haut) pulse indéfiniment. Chaque bouton anime le rendu en permanence, ce qui consomme du CPU/GPU et de la batterie, sans action de l'utilisateur.",
+    "preuve": "animation: pulsation 1.5s infinite;",
+    "correction": "Supprimer l'animation, ou la limiter à un nombre fini d'itérations ou à un état de survol/focus, et désactiver les animations via prefers-reduced-motion.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-017",
+    "axe": "greenit",
+    "regle": "green.sourcemap-production",
+    "titre": "Source maps générées dans le build de production",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "vite.config.js",
+        "ligne": 11
+      }
+    ],
+    "probleme": "Les source maps sont produites et publiées avec chaque build de production. Elles alourdissent le dossier dist/ et les transferts sans bénéfice pour les utilisateurs finaux.",
+    "preuve": "sourcemap: true,",
+    "correction": "Désactiver sourcemap en production, ou le limiter à l'environnement de débogage, par exemple sourcemap: process.env.NODE_ENV !== 'production'.",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  }
+]

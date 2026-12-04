@@ -37,6 +37,12 @@ _AFFECTATION = re.compile(
     """
 )
 
+# Valeur de repli après une variable d'environnement : process.env.JWT_SECRET || "valeur-en-dur"
+_REPLI = re.compile(
+    r"""(?ix)(\b[\w.]*(?:secret|token|pass(?:word|wd)?|api[_\-]?key|private[_\-]?key|credential)[\w.]*\s*
+    (?:\|\||\?\?|\bor\b)\s*)(["'])([^"'\s]{4,})\2"""
+)
+
 _URL_AVEC_MDP = re.compile(r"(\b[a-z][a-z0-9+.\-]*://[^:/\s\"']+:)([^@/\s\"']{3,})(@)", re.I)
 _CLE_PRIVEE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 
@@ -49,6 +55,7 @@ def masquer(texte: str) -> str:
         return texte
     texte = _CLE_PRIVEE.sub("-----BEGIN PRIVATE KEY----- **** (masquée)", texte)
     texte = _JETONS.sub(lambda m: masquer_valeur(m.group(1)), texte)
+    texte = _REPLI.sub(lambda m: m.group(1) + m.group(2) + masquer_valeur(m.group(3)) + m.group(2), texte)
     texte = _URL_AVEC_MDP.sub(lambda m: m.group(1) + "****" + m.group(3), texte)
 
     def _aff(m: re.Match) -> str:
