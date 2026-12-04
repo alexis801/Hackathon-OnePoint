@@ -34,6 +34,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - [11h50] Règles `sec.fichier-sensible` et `sec.env-hors-gitignore`, fixtures `sec-fichier-sensible/` et `sec-env-hors-gitignore/`, 42 tests (`tests/test_securite.py`)
 - [11h50] Documentation : `CHANGELOG.md` (sous-section P2) et `docs/securite.md` ; un test vérifie que chaque règle `sec.*` y figure
 - [12h07] Règle `sec.secret-en-dur` (jetons AWS/Stripe/GitHub/Slack/Google, clés privées, affectations password/secret/token/api_key, URL avec mot de passe ; gitleaks en plus s'il est installé, repli regex sinon), fixture `sec-secret-en-dur/`, 38 tests de plus (80 dans `tests/test_securite.py`), doc et CHANGELOG
+- [12h38] Règle `sec.sql-concat` (concaténation, template literal `${}`, f-string, `%`/`.format()` Python, interpolation PHP, `sprintf` ; critique si une entrée utilisateur est proche) et helpers `_SOURCES_UTILISATEUR` / `_source_proche` pour les règles d'injection suivantes, fixture `sec-sql-concat/`, 57 tests de plus (137 dans `tests/test_securite.py`), doc et CHANGELOG (`auditeur/axes/securite.py`, `tests/test_securite.py`, `docs/securite.md`)
 
 **Bloqué / besoin de quelqu'un**
 - P4 : ajouter dans `README.md` un lien vers `docs/securite.md` et `CHANGELOG.md`
