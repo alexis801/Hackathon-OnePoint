@@ -50,7 +50,14 @@ def brancher(reponses, backend="ollama") -> FauxBackend:
 
 
 def verdict_json(vrai=True, severite="majeure") -> str:
+    """Réponse au format Verdict (tests du client LLM)."""
     return json.dumps({"vrai_probleme": vrai, "severite": severite, "probleme": "Impact réel.", "correction": "Corriger."})
+
+
+def reponse_juge_json(vrai=True, severite="majeure") -> str:
+    """Réponse au format demandé par juge.py (a_corriger oui/non), convertie ensuite en Verdict."""
+    return json.dumps({"probleme": "Impact réel.", "a_corriger": "oui" if vrai else "non", "severite": severite,
+                       "correction": "Corriger."})
 
 
 def faux_axe(axe: str, candidats: list[Candidat], **attributs):
@@ -239,7 +246,7 @@ def test_bout_en_bout_avec_juge(tmp_path, monkeypatch):
 
     def repondre(consigne, message):
         assert "Consigne accessibilite" in consigne
-        return verdict_json(vrai="a11y.autre" not in message, severite="critique")
+        return reponse_juge_json(vrai="a11y.autre" not in message, severite="critique")
 
     md, constats, faux = lancer(tmp_path, monkeypatch, modules, backend="ollama", reponses=repondre)
     regles = {c["regle"]: c for c in constats}
@@ -274,7 +281,7 @@ def test_aucun_secret_en_clair_dans_le_rapport_ni_envoye_au_modele(tmp_path, mon
     c = cand(axe="securite", regle="sec.secret", fichier="src/server.js", ligne=3,
              extrait='const API_KEY = "hk_live_0123456789abcdef";')  # extrait mal masqué par le module
     modules = {"securite": faux_axe("securite", [c])}
-    md, constats, faux = lancer(tmp_path, monkeypatch, modules, backend="ollama", reponses=lambda a, b: verdict_json())
+    md, constats, faux = lancer(tmp_path, monkeypatch, modules, backend="ollama", reponses=lambda a, b: reponse_juge_json())
     assert "0123456789abcdef" not in md
     assert "0123456789abcdef" not in json.dumps(constats)
     assert all("0123456789abcdef" not in m for _, m in faux.appels)
