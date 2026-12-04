@@ -1,10 +1,11 @@
 """Agents d'audit sécurité.
 
-    python agents/security/main.py <chemin-du-depot> [--enqueteur] [--sortie DOSSIER] [--paralleles N]
+    python agents/security/main.py <chemin-du-depot> [--enqueteur] [--sans-semgrep] [--sortie DOSSIER] [--paralleles N]
 
 Écrit <sortie>/<nom-du-depot>/agent-juge.json, agent-enqueteur.json et agent-conformite.json
 (par défaut agents/security/reports/<nom>/).
 L'enquêteur ne tourne qu'avec --enqueteur et un modèle ; sinon son JSON est vide et dit pourquoi.
+Si semgrep est installé (et sans --sans-semgrep), ses résultats p/owasp-top-ten s'ajoutent aux candidats du juge.
 L'agent conformité associe chaque finding à l'OWASP Top 10 2021, une CWE et une fiche OWASP Cheat Sheet.
 Le dépôt audité n'est jamais exécuté : il est lu à travers l'Inventaire du moteur (auditor/).
 """
@@ -68,7 +69,7 @@ def _bilan(nom: str, findings: list) -> str:
     return f"{nom} : {len(findings)} finding(s) ({detail})"
 
 
-def run(project: Path, sortie: Path, enqueteur: bool = False, paralleles: int = 4) -> Path:
+def run(project: Path, sortie: Path, enqueteur: bool = False, paralleles: int = 4, semgrep: bool = True) -> Path:
     """Lance le juge, l'enquêteur puis l'agent conformité ; renvoie le chemin de agent-juge.json.
 
     Lève DepotIntrouvable si le chemin est invalide, RuntimeError si l'agent conformité crée un finding
@@ -85,8 +86,8 @@ def run(project: Path, sortie: Path, enqueteur: bool = False, paralleles: int = 
     print(f"Inventaire : {inv.resume()}")
     print(f"Modèle : {cfg.description}")
 
-    print("\nAgent juge : scanner sécurité puis jugement des candidats...")
-    resultat = agent_juge(inv, inv.nom, paralleles=paralleles)
+    print("\nAgent juge : scanner sécurité" + (" et semgrep" if semgrep else "") + " puis jugement des candidats...")
+    resultat = agent_juge(inv, inv.nom, paralleles=paralleles, avec_semgrep=semgrep)
     rapport = resultat.rapport
     rapport.limitations = limites_config + rapport.limitations
     chemin = dossier / "agent-juge.json"
@@ -129,6 +130,10 @@ def main() -> None:
         help="Lance aussi l'agent enquêteur (envoie les fichiers source, secrets masqués, au modèle)",
     )
     parser.add_argument(
+        "--sans-semgrep", action="store_true",
+        help="N'utilise pas semgrep, même s'il est installé (sinon : p/owasp-top-ten, réseau nécessaire)",
+    )
+    parser.add_argument(
         "--sortie", type=Path, default=DOSSIER_AGENT / "reports",
         help="Dossier des rapports (défaut : agents/security/reports)",
     )
@@ -139,7 +144,10 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        run(Path(args.project), args.sortie, enqueteur=args.enqueteur, paralleles=max(1, args.paralleles))
+        run(
+            Path(args.project), args.sortie, enqueteur=args.enqueteur, paralleles=max(1, args.paralleles),
+            semgrep=not args.sans_semgrep,
+        )
     except DepotIntrouvable as erreur:
         raise SystemExit(f"Erreur : {erreur}")
     except RuntimeError as erreur:

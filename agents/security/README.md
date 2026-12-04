@@ -4,7 +4,7 @@ Les agents écrivent chacun un JSON dans la même enveloppe que [`agents/Templat
 
 | Agent | Fichier | État | Rôle |
 | --- | --- | --- | --- |
-| Juge | `reports/<nom-du-depot>/agent-juge.json` | disponible | Le scanner sécurité (`auditor/axes/securite.py`) trouve les candidats ; le juge LLM (`auditor/juge.py`) tranche chaque candidat incertain : vrai problème ? sévérité ? correction ? |
+| Juge | `reports/<nom-du-depot>/agent-juge.json` | disponible | Le scanner sécurité (`auditor/axes/securite.py`), et semgrep s'il est installé, trouvent les candidats ; le juge LLM (`auditor/juge.py`) tranche chaque candidat incertain : vrai problème ? sévérité ? correction ? |
 | Enquêteur | `reports/<nom-du-depot>/agent-enqueteur.json` | disponible (`--enqueteur`) | Cherche ce que les regex ratent (route sans authentification, IDOR, injection indirecte…) ; chaque extrait cité est vérifié par le code. |
 | Conformité | `reports/<nom-du-depot>/agent-conformite.json` | disponible | Associe chaque finding du juge et de l'enquêteur à l'OWASP Top 10 2021, une CWE et une fiche OWASP Cheat Sheet, sans créer de finding (`findings: []`, `mappings` rempli). |
 
@@ -28,6 +28,18 @@ Le moteur `auditor/` est réutilisé par import, sans copie. Le dépôt audité 
 
 Un candidat que le juge classe en faux positif n'apparaît pas.
 
+### semgrep (optionnel)
+
+Si `semgrep` est installé (`shutil.which`), l'agent juge le lance **en lecture seule** sur le dépôt audité et ajoute ses résultats aux candidats du scanner, avant le juge. Sinon, l'agent continue comme avant et `limitations` contient « semgrep absent, non utilisé ».
+
+- **Commande**, sans shell : `semgrep scan --config p/owasp-top-ten --json --metrics=off --quiet <racine>`, **délai 60 s**. Rien n'est installé ni exécuté dans le dépôt ; `--metrics=off` coupe l'envoi de statistiques.
+- **Réseau nécessaire** : le jeu de règles `p/owasp-top-ten` est téléchargé depuis le registre semgrep. Hors ligne, `limitations` contient « semgrep : règles p/owasp-top-ten impossibles à télécharger (réseau nécessaire…) ».
+- **`--sans-semgrep`** le désactive même s'il est installé (« semgrep désactivé (--sans-semgrep) » dans `limitations`).
+- Chaque résultat devient un candidat incertain `sec.semgrep-<règle>` (ex. `sec.semgrep-formatted-sql-query`), jugé comme les autres (`mixed`/`medium` si le juge confirme, `automated`/`low` sans modèle). L'extrait est la **ligne réelle** du fichier, masquée, jamais la copie de semgrep. Sévérité proposée : `ERROR`/`WARNING` → majeure, `INFO` → mineure.
+- Un résultat à ±2 lignes d'un candidat du scanner (même fichier) est écarté ; un fichier hors inventaire est ignoré ; au plus 50 candidats semgrep vont au juge.
+- Délai dépassé, code d'erreur, JSON illisible : aucun candidat semgrep, la raison dans `limitations`, jamais d'exception. Quand semgrep a tourné, `manual_checks` donne le nombre de résultats, de candidats envoyés et de doublons écartés.
+- L'agent conformité reprend l'OWASP 2021 et la CWE des **métadonnées semgrep** (validées par les listes fermées) avant de recourir au modèle.
+
 ### Agent enquêteur
 
 Le juge ne voit que ce que les regex ont trouvé. L'enquêteur lit les fichiers source de l'axe sécurité (code, gabarits, configuration, `Dockerfile`, `package.json`…) et cherche ce qu'aucune règle ne peut voir seule : route sensible sans authentification (`sec.route-sans-auth`), IDOR (`sec.idor`), entrée utilisateur qui atteint un usage dangereux à travers plusieurs fonctions (`sec.injection-indirecte`), SSRF, redirection ouverte, JWT non vérifié, CSRF… (liste complète dans `CONSIGNE_ENQUETEUR` de `auditor/axes/securite.py`). Il reçoit la liste des constats du juge pour ne pas les répéter.
@@ -44,6 +56,7 @@ Il lit les findings du juge et de l'enquêteur, avec leur règle `sec.*` (`Resul
 
 | Règle du finding | Correspondance | `mapping_confidence` | Appel au modèle |
 | --- | --- | --- | --- |
+| `sec.semgrep-*` (semgrep) | Métadonnées `owasp`/`cwe` de la règle semgrep, validées (catégorie 2021 de la liste fermée, `^CWE-\d+$`) ; fiche de la table si la CWE y figure. Sinon, comme une règle hors table | `high` si OWASP et CWE valides, sinon `medium` | aucun |
 | Une des 15 règles du scanner | Table `CORRESPONDANCES` de `agent/referentiels.py`, identique à [`docs/securite-owasp.md`](../../docs/securite-owasp.md) (un test le vérifie) | `high` | aucun |
 | Hors table (règles de l'enquêteur : `sec.ssrf`, `sec.idor`…), avec un modèle | Proposée par le modèle, validée par le code | `medium` au plus ; `low` si une valeur est refusée ou sans catégorie OWASP | un par finding |
 | Hors table, `AUDIT_LLM=aucun` ou échec du modèle | `null` partout | `low` | — |
@@ -71,7 +84,7 @@ Seul `pydantic` est nécessaire. Le modèle se configure comme pour `audit.py` :
 Depuis la racine du dépôt :
 
 ```bash
-python agents/security/main.py <chemin-du-depot> [--enqueteur] [--sortie DOSSIER] [--paralleles N]
+python agents/security/main.py <chemin-du-depot> [--enqueteur] [--sans-semgrep] [--sortie DOSSIER] [--paralleles N]
 AUDIT_LLM=aucun python agents/security/main.py tests/fixtures/sec-secret-en-dur --sortie /tmp/sec
 ```
 
@@ -86,9 +99,10 @@ Les JSON sont écrits dans `<sortie>/<nom-du-depot>/agent-juge.json`, `agent-enq
 | `GEMINI_API_KEY`, `OLLAMA_URL` | Selon le backend. |
 | `--paralleles N` | Candidats jugés en parallèle (défaut 4, toujours 1 avec ollama). |
 | `--sortie DOSSIER` | Dossier des rapports. |
+| `--sans-semgrep` | N'utilise pas semgrep, même s'il est installé. |
 | `--enqueteur` | Lance l'agent enquêteur (envoie les fichiers source, secrets masqués, au modèle). Désactivé par défaut, même avec un modèle fort, contrairement à `audit.py`. |
 
-gitleaks et `npm` sont utilisés s'ils sont installés, avec repli sur les regex sinon (voir [`docs/securite.md`](../../docs/securite.md) §5).
+gitleaks, `npm` et semgrep sont utilisés s'ils sont installés, avec repli sur les regex (ou le scanner seul pour semgrep) sinon (voir [`docs/securite.md`](../../docs/securite.md) §5).
 
 ## Limites
 
@@ -97,6 +111,7 @@ gitleaks et `npm` sont utilisés s'ils sont installés, avec repli sur les regex
 - Le juge ne voit que ±7 lignes autour du candidat ; une validation faite ailleurs peut lui échapper.
 - L'enquêteur dépend fortement du modèle : avec un petit modèle, il trouve peu et se trompe souvent (les constats inventés sont rejetés, pas les erreurs de jugement sur une ligne réelle). Ses findings sont en `verification: manual` : à relire.
 - Un fichier de plus de 60 000 caractères est tronqué pour l'enquêteur ; un constat d'enquêteur proche (±2 lignes) d'un constat du juge est écarté, même s'il décrit un autre problème.
+- semgrep : il faut le réseau pour télécharger `p/owasp-top-ten` ; le délai de 60 s peut être dépassé sur un gros dépôt (aucun résultat semgrep alors). Ses résultats sont jugés comme les autres, mais un doublon à ±2 lignes d'un candidat du scanner est écarté même s'il décrit un autre problème. Tests : semgrep et sa sortie sont simulés, jamais lancés.
 - Les règles du scanner et leurs limites sont décrites dans [`docs/securite.md`](../../docs/securite.md). Un résultat vide ne signifie pas que le dépôt est sûr.
 - Correspondances : seules les 15 règles du scanner ont une correspondance certaine. Pour une règle de l'enquêteur, la correspondance vient du modèle (au mieux `medium`) ou reste à `null` ; une référence plausible mais fausse qui passe les listes fermées (ex. une CWE voisine) n'est pas détectée. La table retient une seule catégorie et une seule CWE par règle : la seconde est citée dans `justification`.
 - Aucun secret en clair : extraits, explications, corrections et justifications passent par `auditor.masquage.masquer` (4 caractères puis `****`), même si le modèle recopie une valeur.

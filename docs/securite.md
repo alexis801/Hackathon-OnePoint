@@ -76,6 +76,7 @@ Détectés avec `shutil.which`, jamais installés, toujours lancés sans shell e
 | --- | --- | --- |
 | `gitleaks` | Secrets dans le code (`sec.secret-en-dur`) : `gitleaks detect --source <racine> --no-git --redact --no-banner --report-format json --report-path <tmp>`, sans shell, délai 4 s | Toujours les regex de la règle ; gitleaks absent, délai dépassé, code de sortie ≠ 0/1 ou rapport illisible → phrase dans `limites` (« gitleaks absent : repli sur regex… ») |
 | `npm` (`npm audit`) | Dépendances vulnérables (`sec.dependance-vulnerable`), **seulement** si `npm` est installé **et** qu'un `package-lock.json` est à côté du `package.json` (dans `inv.fichiers` ou `inv.assets`, où vont les lockfiles de plus de 300 Ko). Les deux fichiers sont **copiés dans un dossier temporaire** (le `.npmrc` du dépôt audité n'est donc jamais lu), puis `npm audit --json --package-lock-only --ignore-scripts` y est lancé, sans shell. Délai : `min(3 s, temps restant)` ; sauté s'il reste moins de 1 s dans le budget de 4,5 s compté depuis le début du scan (gitleaks compris). **Jamais** `npm install` ni aucune autre commande | Table `_VERSIONS_VULNERABLES` pour ce manifeste. Phrases dans `limites` : « npm audit absent ou sans package-lock.json : repli sur une liste de versions connues », « npm audit sauté … plus assez de temps », délai dépassé, erreur (`OSError`), rapport `{"error": …}` (réseau ou registre indisponible) ou illisible |
+| `semgrep` (agent sécurité seulement, pas `trouver_candidats`) | `agents/security/agent/semgrep.py`, appelé par l'agent juge : `semgrep scan --config p/owasp-top-ten --json --metrics=off --quiet <racine>`, sans shell, délai 60 s, `check=False`. Semgrep ne fait que lire le dépôt. **Réseau nécessaire** : le jeu `p/owasp-top-ten` est téléchargé depuis le registre semgrep. Chaque résultat devient un candidat incertain `sec.semgrep-<dernier segment du check_id>` (`source="semgrep"`), jugé comme les autres. Désactivable avec `--sans-semgrep` | Aucun candidat semgrep, l'agent continue avec le scanner seul. Phrase dans `limitations` : « semgrep absent, non utilisé », « semgrep désactivé (--sans-semgrep) », délai dépassé, code d'erreur, JSON illisible, « règles p/owasp-top-ten impossibles à télécharger (réseau nécessaire) » |
 
 ## 6. Règles
 
@@ -604,9 +605,10 @@ AUDIT_LLM=aucun python audit.py <dépôt> --axes securite
 | `agent/referentiels.py` | `CORRESPONDANCES` (règle → OWASP, CWE, Cheat Sheet, justification ; même contenu que [`securite-owasp.md`](securite-owasp.md)), listes fermées `OWASP_TOP10_2021` et `CHEAT_SHEETS`, validateurs `owasp_valide`, `cwe_valide`, `cheat_sheet_valide` |
 | `agent/project.py` | `construire_inventaire(chemin)` : `Inventaire.depuis`, refuse un dossier inexistant |
 | `agent/llm.py` | Façade sur `auditor.llm` : `configurer()`, `sans_modele()` ; tous les backends de `AUDIT_LLM` |
-| `agent/agents.py` | `agent_juge(inv, projet, paralleles)` et `agent_enqueteur(inv, projet, constats_juge, actif)` → `ResultatAgent(rapport, constats, regles)` ; conversion `Constat` → `Finding` commune aux deux ; `agent_conformite(juge, enqueteur, projet)` → `AuditReport` |
+| `agent/semgrep.py` | `candidats_semgrep(inv, deja) -> (candidats, limites)` et `analyser(inv, deja) -> BilanSemgrep` (candidats, limites, phrase pour `manual_checks`) : semgrep optionnel, voir ci-dessous et §5 |
+| `agent/agents.py` | `agent_juge(inv, projet, paralleles, avec_semgrep=True)` et `agent_enqueteur(inv, projet, constats_juge, actif)` → `ResultatAgent(rapport, constats, regles, references)` ; conversion `Constat` → `Finding` commune aux deux ; `agent_conformite(juge, enqueteur, projet)` → `AuditReport` |
 
-Agent juge : `orchestrateur.scanner("securite", …)` (verifications → `manual_checks`, limites → `limitations`), puis `juge.juger` sur les candidats non certains avec `CONSIGNE_JUGE`. Les ids sont `SEC-JUGE-001`, `SEC-JUGE-002`… ; `regles` garde la correspondance id → `sec.*` pour l'agent conformité, puisque `Finding` n'a pas de champ règle.
+Agent juge : `orchestrateur.scanner("securite", …)` (verifications → `manual_checks`, limites → `limitations`), puis les candidats semgrep (ci-dessous), puis `juge.juger` sur les candidats non certains avec `CONSIGNE_JUGE`. Les ids sont `SEC-JUGE-001`, `SEC-JUGE-002`… ; `regles` garde la correspondance id → `sec.*` pour l'agent conformité, puisque `Finding` n'a pas de champ règle.
 
 | Sévérité du contrat | `severity` |
 | --- | --- |
@@ -622,6 +624,19 @@ Agent juge : `orchestrateur.scanner("securite", …)` (verifications → `manual
 | Constat de l'enquêteur vérifié par le code | `manual` | `medium` |
 
 `code_evidence`, `explanation` et `recommendation` repassent par `auditor.masquage.masquer`. Sans modèle, `limitations` contient « aucun modèle configuré : candidats non jugés, faux positifs possibles ».
+
+Candidats semgrep (`agent/semgrep.py`, optionnel) : si `shutil.which("semgrep")` le trouve et sans `--sans-semgrep`, `semgrep scan --config p/owasp-top-ten --json --metrics=off --quiet <racine>` est lancé sans shell, `timeout=60`, `check=False`. Chaque résultat devient un `Candidat` :
+
+| Champ | Valeur |
+| --- | --- |
+| `regle` | `sec.semgrep-<dernier segment du check_id>` (ex. `sec.semgrep-formatted-sql-query`) |
+| `fichier`, `ligne` | chemin rendu relatif à `inv.racine` et présent dans `inv.fichiers`, `start.line` ; sinon (ou ligne vide / hors du fichier) le résultat est ignoré et compté dans `limitations` |
+| `extrait` | la ligne réelle lue dans `inv.lignes`, passée par `masquer` ; jamais `extra.lines` |
+| `severite_proposee` | `ERROR`, `WARNING` → `majeure` ; `INFO` (et inconnu) → `mineure` |
+| `reference` | métadonnées `owasp` et `cwe` de la règle (« OWASP : A03:2021 - Injection ; CWE-89: … ») |
+| `certain`, `source` | `False`, `"semgrep"` |
+
+Un résultat sur le même fichier qu'un candidat du scanner, à ±2 lignes, est écarté ; plusieurs règles semgrep sur une même ligne n'en donnent qu'un ; au plus 50 candidats semgrep vont au juge. Avec `AUDIT_LLM=aucun`, ils sont rapportés tels quels (`automated`, `low`), comme les autres. Quand semgrep a tourné, `manual_checks` reçoit « semgrep (p/owasp-top-ten, lecture seule, délai 60 s) : N résultat(s), K envoyé(s) au juge, D doublon(s) du scanner… ». Aucun échec ne lève : outil absent, délai, code ≠ 0/1, JSON illisible ou règles non téléchargées → aucun candidat et une phrase dans `limitations`. `ResultatAgent.references` garde id → `reference` pour l'agent conformité.
 
 Agent enquêteur (`--enqueteur`, désactivé par défaut même avec un modèle fort) : suit l'étape 4 de `auditor/orchestrateur.py`. `enqueteur.enqueter("securite", inv, CONSIGNE_ENQUETEUR, constats_juge, module)` envoie les fichiers source (numérotés, secrets masqués, lots de 60 000 caractères) au modèle avec un avertissement ; puis `verification.verifier_enqueteur(proposes, constats_juge, inv)`, obligatoire, rejette tout extrait absent de la ligne citée (±3) et tout doublon d'un constat du juge (même fichier, ±2 lignes). Les constats gardés deviennent `SEC-ENQ-001`, `SEC-ENQ-002`… (`verification="manual"`, `confidence="medium"`, textes masqués) et `regles` garde id → `sec.*` (ex. `sec.idor`).
 
@@ -639,6 +654,7 @@ Agent conformité : `agent_conformite(juge, enqueteur, projet)` renvoie un `Audi
 | Règle du finding | `owasp_top10`, `cwe`, `cheat_sheet` | `mapping_confidence` | `manual_checks` |
 | --- | --- | --- | --- |
 | Dans `CORRESPONDANCES` (les 15 règles du scanner) | ceux de la table, sans appel au modèle | `high` | — |
+| `sec.semgrep-*` avec métadonnées OWASP 2021 ou CWE valides | ceux des métadonnées semgrep (`owasp_valide`, `cwe_valide`), fiche de la table si la CWE y figure, sans appel au modèle | `high` si OWASP et CWE, sinon `medium` | pour chaque valeur `null` (si `medium`) |
 | Hors table, réponse du modèle valide | ceux du modèle | `medium` au plus (`low` s'il le dit ou sans catégorie OWASP) | pour chaque valeur `null` |
 | Hors table, une valeur hors liste fermée | cette valeur → `null` | `low` | « Vérifier la catégorie OWASP / la CWE / la fiche OWASP Cheat Sheet de SEC-ENQ-NNN » |
 | Hors table, `AUDIT_LLM=aucun` ou `ErreurLLM` | `null` | `low` | les trois vérifications |

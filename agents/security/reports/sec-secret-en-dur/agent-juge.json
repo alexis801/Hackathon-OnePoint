@@ -181,6 +181,7 @@
   ],
   "limitations": [
     "gitleaks absent : repli sur regex pour les secrets en dur",
+    "semgrep absent, non utilisé",
     "aucun modèle configuré : candidats non jugés, faux positifs possibles"
   ]
 }
