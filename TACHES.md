@@ -39,6 +39,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - [14h05] Règles `sec.xss` (innerHTML/outerHTML, document.write, insertAdjacentHTML, dangerouslySetInnerHTML, v-html, `<%-` EJS, `|safe`, `{{{ }}}`, `echo $_GET`) et `sec.exec-commande` (child_process, eval, new Function, os.system/popen, subprocess shell=True, system/shell_exec/passthru/backticks PHP), fixtures `sec-xss/` et `sec-exec-commande/`, 107 tests de plus (253 dans `tests/test_securite.py`), helpers `_code_seul`/`_arguments`/`_est_constante`/`_gravite_injection` pour les règles suivantes, doc §3/§6/§7 de `docs/securite.md`, nouveau `docs/securite-owasp.md`, CHANGELOG
 
 **Bloqué / besoin de quelqu'un**
+- P4 : `main` cassé par `671ce7a` (renommage `auditeur` → `auditor` incomplet : `audit.py`, `auditor/*.py` et les tests importent encore `auditeur`, `pytest` échoue à la collecte ; contredit aussi `docs/CONTRAT.md`). Terminer ou annuler le renommage. La PR #15 rétablit la PR #14, perdue par ce commit
 - Étape suivante (règles chemin, CORS, cookie, Docker, debug) : ajouter chaque nouvelle règle dans `docs/securite-owasp.md` en plus de `docs/securite.md`
 - P4 : ajouter dans `README.md` un lien vers `docs/securite.md` et `CHANGELOG.md`
 
