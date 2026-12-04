@@ -8,20 +8,23 @@ Hackathon Epitech × onepoint, rendu le **4 décembre à 17h00** (dernier commit
 
 Nous construisons **notre propre outil d'audit agentique** : il reçoit un dépôt de code et produit un rapport sur trois axes (accessibilité, sécurité, green IT).
 
-- **Des outils spécialisés trouvent** les candidats (gitleaks, semgrep, axe-core, find/du…).
-- **Des agents LLM jugent** chaque candidat (vrai problème ? sévérité ? correction ?) à travers un harness minimal codé par nous, compatible avec n'importe quel modèle (Ollama, OpenRouter, OpenAI…).
-- **Contrainte de conception** : tout doit fonctionner avec le modèle le plus faible de l'équipe (`qwen3.5:4b`). Une seule tâche courte par appel au modèle.
+- **Des scanners déterministes trouvent** les candidats : parseur HTML (`html.parser`), regex, tailles de fichiers, et gitleaks/semgrep **seulement s'ils sont installés** (repli sur regex sinon). Pas d'axe-core : il faudrait lancer l'application.
+- **Des agents LLM jugent** chaque candidat (vrai problème ? sévérité ? correction ?) via un client LLM unique codé par nous, avec plusieurs backends : `claude-cli`, `codex-cli`, `gemini-api`, `ollama`, `aucun`.
+- **Les agents d'audit n'ont aucun outil** : ils reçoivent l'extrait à juger et répondent en JSON validé par pydantic. Une passe optionnelle `--enqueteur` (modèle fort) cherche ce que les regex ratent ; le code vérifie que chaque extrait qu'elle cite existe vraiment.
+- **Contrainte de conception** : le pipeline de base doit fonctionner avec le modèle le plus faible de l'équipe (`qwen3.5:4b`). Une seule tâche courte par appel au modèle.
+- **Avant d'écrire du code, lis [`docs/CONTRAT.md`](docs/CONTRAT.md)** (figé) : stack, modèles de données, interface des modules d'axe, client LLM.
 
 ## Commandes
 
-<!-- TODO(P4): remplir dès que la stack est choisie. Les agents exécutent ces commandes telles quelles : elles doivent être exactes. -->
-
 | Action | Commande |
 | --- | --- |
-| Installer | TODO |
-| Lancer un audit | TODO |
-| Lancer les tests | TODO |
-| Configurer son modèle | TODO |
+| Installer | `pip install -r requirements.txt` |
+| Lancer un audit | `python audit.py <chemin-du-depot> [--axes accessibilite,securite,greenit] [--enqueteur]` |
+| Lancer un audit sans LLM (scanners seuls) | `AUDIT_LLM=aucun python audit.py <chemin-du-depot>` |
+| Lancer les tests | `python -m pytest` |
+| Configurer son modèle | Variables `AUDIT_LLM` (`claude-cli` \| `codex-cli` \| `gemini-api` \| `ollama` \| `aucun`), `AUDIT_MODELE`, `GEMINI_API_KEY`, `OLLAMA_URL`, exportées ou dans `local.env` (ignoré par Git, jamais commité) |
+
+Tant que P4 n'a pas poussé le squelette, ces commandes n'existent pas encore : teste ton module d'axe avec `pytest` sur `tests/fixtures/`.
 
 ## Carte du dépôt et responsables
 
@@ -29,20 +32,21 @@ Nous construisons **notre propre outil d'audit agentique** : il reçoit un dép�
 
 | Rôle | Responsable | Dossiers et fichiers |
 | --- | --- | --- |
-| P1 · Accessibilité | TODO | TODO · `.claude/skills/audit-accessibilite/` |
-| P2 · Sécurité | TODO | TODO · `.claude/skills/audit-securite/` |
-| P3 · Green IT | TODO | TODO · `.claude/skills/audit-greenit/` |
-| P4 · Intégration | TODO | TODO (harness, client LLM, orchestration, rapport) · `AGENTS.md` |
-| Toute l'équipe | les 4 | `docs/CONTRAT.md`, `.claude/skills/format-rapport/` |
+| P1 · Accessibilité | TODO | `auditeur/axes/accessibilite.py`, `tests/test_accessibilite.py`, `tests/fixtures/a11y-*/` · `.claude/skills/audit-accessibilite/` |
+| P2 · Sécurité | TODO | `auditeur/axes/securite.py`, `tests/test_securite.py`, `tests/fixtures/sec-*/` · `.claude/skills/audit-securite/` |
+| P3 · Green IT | TODO | `auditeur/axes/greenit.py`, `tests/test_greenit.py`, `tests/fixtures/green-*/` · `.claude/skills/audit-greenit/` |
+| P4 · Intégration | TODO | `audit.py`, `requirements.txt`, `.gitignore`, `auditeur/` (sauf `axes/`), `rapports/`, `README.md`, `AGENTS.md` |
+| Toute l'équipe | les 4 | `docs/CONTRAT.md` (figé), `auditeur/contrat.py` (écrit par P4, figé), `.claude/skills/format-rapport/` |
 
 ## Documents de référence
 
 | Fichier | Quand le lire |
 | --- | --- |
 | [`docs/CONTRAT.md`](docs/CONTRAT.md) | **Avant d'écrire du code** qui produit ou consomme des données d'un autre module |
+| [`README.md`](README.md) | Architecture, choix, et **plan de la journée** (jalons, règles prioritaires par axe) |
 | [`TACHES.md`](TACHES.md) | Au début de chaque tâche (ce que font les autres) et à la fin (mettre à jour ta section) |
 | [`sujet.md`](sujet.md) | Pour vérifier qu'une idée sert bien le sujet et les règles |
-| `.claude/skills/audit-*` | Connaissances de chaque axe : commandes, seuils, faux positifs |
+| `.claude/skills/audit-*` | Connaissances de chaque axe : seuils, faux positifs. **Cahier des charges** des scanners et des consignes, pas des prompts à copier tels quels (trop longs pour la règle n°7) |
 
 ## Règles d'or
 

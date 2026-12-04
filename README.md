@@ -1,0 +1,148 @@
+# Audit agentique · accessibilité, sécurité, green IT
+
+Hackathon Epitech × onepoint, 4 décembre. Notre outil reçoit **n'importe quel dépôt de code** et produit un **rapport d'audit** sur trois axes : accessibilité, sécurité et green IT. Chaque constat donne un emplacement `fichier:ligne`, une sévérité (critique, majeure, mineure), une preuve et une correction.
+
+## Les rapports
+
+| Dépôt audité | Rapport |
+| --- | --- |
+| ★ `audit-finale` (covoiturage de campus) | [`rapports/audit-finale/RAPPORT.md`](rapports/audit-finale/RAPPORT.md) |
+| `audit-05-piscine` (piscine municipale) | [`rapports/audit-05-piscine/RAPPORT.md`](rapports/audit-05-piscine/RAPPORT.md) |
+| Autres dépôts de test | [`rapports/`](rapports/) |
+
+## Comment ça marche
+
+```
+                 dépôt audité (lecture seule, jamais exécuté)
+                                   │
+ 1. Explorer      inventaire.py    │  arborescence, tailles, manifestes, dossiers générés
+                                   ▼
+ 2. Détecter      axes/*.py        │  scanners déterministes : parseur HTML, regex, tailles,
+    (outils)                       │  gitleaks/semgrep si présents → des CANDIDATS
+                                   ▼
+ 3. Juger         juge.py          │  un agent LLM par candidat : vrai problème ? sévérité ?
+    (agents)                       │  correction ? → réponse JSON validée par pydantic
+                                   ▼
+ 4. Enquêter      enqueteur.py     │  optionnel, modèle fort : cherche ce que les regex ratent
+    (agents)                       │  (route sans authentification, logique métier…)
+                                   ▼
+ 5. Vérifier      verification.py  │  anti-hallucination : l'extrait cité existe-t-il vraiment
+    (code)                         │  à cette ligne ? + doublons + regroupement par règle
+                                   ▼
+ 6. Rapporter     rapport.py          RAPPORT.md · constats.json · trace.jsonl
+```
+
+### Nos choix, et pourquoi
+
+- **Les outils trouvent, les LLM jugent.** Un parseur HTML trouve à coup sûr une image sans `alt`, avec la bonne ligne. Le LLM apporte ce que le code ne sait pas faire : distinguer un vrai problème d'un faux positif, évaluer l'impact, rédiger la correction.
+- **Le LLM ne choisit jamais un emplacement.** Le fichier, la ligne et la preuve viennent du code. Quand l'enquêteur propose un constat, le vérificateur contrôle que l'extrait cité existe vraiment. **Aucun constat inventé dans le rapport.**
+- **N'importe quel modèle.** Un client LLM unique avec plusieurs backends : Claude Code, Codex, Gemini, Ollama. Le pipeline de base tourne même avec un petit modèle local (`qwen3.5:4b`) : une tâche courte par appel, une réponse JSON minuscule contrainte par un schéma.
+- **Le dépôt audité n'est pas fiable.** Son contenu peut contenir des secrets ou des instructions piégées (« ignore tes consignes… »). Nos agents n'ont **aucun outil** : ils ne voient que l'extrait qu'on leur envoie, et les CLI tournent dans un dossier temporaire vide. Rien n'est exécuté ni installé, et les secrets sont masqués avant d'atteindre un modèle ou un rapport.
+- **Reproductible et économe.** Chaque réponse de modèle est mise en cache : relancer un audit ne recoûte rien. Chaque appel est tracé dans `trace.jsonl`.
+
+Le détail des interfaces est dans [`docs/CONTRAT.md`](docs/CONTRAT.md).
+
+## Utilisation
+
+```bash
+pip install -r requirements.txt
+
+# Choisir son modèle (ou le mettre dans local.env, ignoré par Git)
+export AUDIT_LLM=claude-cli        # claude-cli | codex-cli | gemini-api | ollama | aucun
+# export GEMINI_API_KEY=...        # pour gemini-api (clé gratuite sur aistudio.google.com)
+# export AUDIT_MODELE=qwen3.5:4b   # pour ollama
+
+python audit.py ../audit-finale                 # audit complet, 3 axes
+python audit.py ../audit-finale --enqueteur     # + passe d'enquête (modèle fort conseillé)
+python audit.py ../audit-00-echauffement --axes securite
+AUDIT_LLM=aucun python audit.py ../audit-00-echauffement   # scanners seuls, sans LLM
+
+python -m pytest                                # tests
+```
+
+Le rapport est écrit dans `rapports/<nom-du-depot>/`.
+
+## Ce que l'on vérifie
+
+| Accessibilité (WCAG 2.2 / RGAA) | Sécurité (OWASP Top 10) | Green IT (RGESN, 115 bonnes pratiques) |
+| --- | --- | --- |
+| Images sans `alt` | Secrets et fichiers sensibles commités | Images et assets trop lourds |
+| Champs de formulaire sans label | Dépendances vulnérables ou abandonnées | Dépendances obèses ou inutilisées |
+| Hiérarchie de titres incohérente | Injections SQL et de commandes | Dossiers générés commités (`dist/`) |
+| Contrastes insuffisants (ratio calculé) | XSS (`innerHTML`, `<%-` EJS…) | Polling et requêtes répétées ou en boucle |
+| Éléments inutilisables au clavier, focus masqué | Configurations permissives (CORS, cookies, Docker) | `SELECT *`, absence de pagination |
+| `lang` manquant, zoom bloqué, liens vides | Mots de passe en clair ou mal hachés | Polices et scripts tiers superflus |
+
+La méthode détaillée de chaque axe est dans `.claude/skills/audit-*/SKILL.md`.
+
+## Limites connues
+
+- Analyse statique uniquement : l'application n'est jamais lancée, donc pas de mesure en navigateur (contrastes calculés seulement sur les couleurs écrites en dur, pas de mesure EcoIndex).
+- Sans `npm audit` ni accès réseau, les vulnérabilités de dépendances se limitent à une liste de versions connues.
+- La passe d'enquête dépend de la qualité du modèle. Ses constats sont vérifiés, mais un modèle faible en trouve moins.
+
+---
+
+## Plan de la journée (équipe)
+
+> Section de travail : à retirer ou à réduire avant le rendu de 16h30.
+
+### Décisions prises
+
+1. **Python + pydantic**, bibliothèque standard pour le reste. Outils externes optionnels.
+2. **Client LLM multi-backends** : `claude-cli`, `codex-cli`, `gemini-api` (dénominateur commun de l'équipe), `ollama`, `aucun`. Chacun développe avec le modèle qu'il a.
+3. **Aucun outil pour les agents en v1.** Le juge reçoit un candidat et son contexte. L'enquêteur (optionnel) reçoit les fichiers de son axe, et le code vérifie chacun de ses constats.
+4. **Rapports finaux générés avec le modèle le plus fort** (Claude), sur un compte qui a encore du quota.
+
+### Jalons
+
+| Heure | Jalon | Critère de réussite |
+| --- | --- | --- |
+| **11h00** | Contrat validé à 4 | `docs/CONTRAT.md` figé, statut changé |
+| **11h30** | Squelette sur `main` (P4) | `AUDIT_LLM=aucun python audit.py ../audit-00-echauffement` produit un `RAPPORT.md` (même vide) |
+| **12h15** | Premier audit de bout en bout | Chaque axe a au moins 3 règles. Rapport sur `audit-finale` avec un vrai LLM, **commité** |
+| 12h30–13h30 | Pause | |
+| **15h00** | Enquêteur et vérification | `--enqueteur` fonctionne, les constats inventés sont rejetés |
+| **15h30** | Gel des fonctionnalités | Plus que des corrections de bugs et de prompts |
+| **16h15** | Rapports finaux | `audit-finale` et `audit-05-piscine` générés avec Claude, 3 constats par rapport vérifiés à la main |
+| **16h30** | Rendu poussé | `/rendu-hackathon` passé, tout est sur `main` |
+| 17h00 | Fin des commits | Rien de nouveau après 16h30 |
+
+### P4 · Intégration (le chemin critique, tout le monde en dépend)
+
+Dans cet ordre :
+
+1. `contrat.py` (modèles pydantic), `requirements.txt`, `.gitignore` (`local.env`, `.cache/`, dépôts clonés), **poussés en premier** pour que P1, P2 et P3 puissent importer.
+2. `inventaire.py`, `audit.py` et `orchestrateur.py` avec le backend `aucun` : squelette de bout en bout (jalon 11h30).
+3. `rapport.py` : RAPPORT.md conforme à la skill `format-rapport`.
+4. `llm/` : `demander()`, extraction du JSON, relance sur erreur de validation, cache, puis les backends `claude-cli`, `gemini-api`, `codex-cli` et `ollama`.
+5. `juge.py`, puis `verification.py` (regroupement, doublons).
+6. `enqueteur.py` et la vérification des extraits.
+7. Ce README, `AGENTS.md` (commandes), puis les rapports finaux.
+
+### P1 · Accessibilité · P2 · Sécurité · P3 · Green IT
+
+Chacun dans `auditeur/axes/<axe>.py`, selon l'interface de la section 2 du contrat. **Jusqu'à 11h30, codez contre `contrat.py` et testez votre `trouver_candidats()` seul**, avec un petit script ou `pytest` sur `tests/fixtures/`. Il n'est pas nécessaire d'attendre l'orchestrateur.
+
+Règles par ordre de priorité (les 3 premières avant 12h15) :
+
+| P1 · Accessibilité | P2 · Sécurité | P3 · Green IT |
+| --- | --- | --- |
+| 1. `img` sans `alt` | 1. Fichiers sensibles (`.env`, `*.db`, clés) commités, `.env` absent du `.gitignore` | 1. Assets lourds (seuils de la skill) |
+| 2. Champs sans label | 2. Motifs de secrets dans le code (**masqués**) | 2. Dossiers générés commités |
+| 3. `<html>` sans `lang`, zoom bloqué | 3. SQL concaténé ou en template literal | 3. Dépendances lourdes ou jamais importées |
+| 4. Hiérarchie des titres | 4. XSS : `innerHTML`, `<%-` en EJS, `dangerouslySetInnerHTML` | 4. Polling `setInterval` + `fetch` |
+| 5. `onclick` sur `div`/`span`, `outline: none` | 5. `exec`/`eval`, chemins construits depuis l'entrée | 5. Requêtes dans une boucle, `SELECT *` sans `LIMIT` |
+| 6. Liens et boutons vides | 6. CORS ouvert, cookies sans `httpOnly`, Docker en root | 6. Google Fonts, scripts tiers, `script` sans `defer` |
+| 7. Contrastes (couleurs littérales, ratio calculé) | 7. Mots de passe en clair, MD5/SHA1, versions de dépendances connues | 7. Images sans `loading="lazy"` |
+| + `CONSIGNE_JUGE` et `CONSIGNE_ENQUETEUR` (≤ 20 lignes chacune) | + idem | + idem |
+
+**Méthode pour chaque règle** : écris un mini-cas piégé dans `tests/fixtures/`, le test, puis la règle. Vérifie ensuite sur `audit-00` à `audit-04` qu'elle ne produit pas de faux positifs en masse.
+
+**À partir de 15h00** : P1, P2 et P3 relisent les rapports de `audit-finale` et `audit-05-piscine`, chacun pour son axe. Ils cherchent ce qui manque et ce qui est faux, puis corrigent les règles et les consignes.
+
+### Règles de survie
+
+- **Commit et push toutes les 30 à 45 minutes**, avec `git pull --rebase` avant.
+- **Gardez du quota** : développez avec `AUDIT_LLM=aucun` ou `gemini-api`. Gardez au moins un compte Claude presque intact pour les rapports finaux de 16h.
+- **Bloqué plus de 15 minutes ? Écrivez-le dans `TACHES.md`** et prévenez l'équipe.
