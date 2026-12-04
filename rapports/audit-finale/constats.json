@@ -1,0 +1,970 @@
+[
+  {
+    "id": "A11Y-001",
+    "axe": "accessibilite",
+    "regle": "a11y.lien-vide",
+    "titre": "Lien sans intitulé accessible",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "views/partials/entete.ejs",
+        "ligne": 17
+      },
+      {
+        "fichier": "views/partials/entete.ejs",
+        "ligne": 16
+      }
+    ],
+    "probleme": "Le lien vers « /compte » dans la navigation principale ne contient qu'une icône Font Awesome, sans texte, sans aria-label ni title : un lecteur d'écran l'annonce seulement « lien » ou lit l'URL, et l'utilisateur aveugle ne sait pas qu'il mène à son compte. La navigation principale devient ainsi inutilisable sans la vue.",
+    "preuve": "views/partials/entete.ejs:17 : <a href=\"/compte\"><i class=\"fa-solid fa-user\"></i></a>\nviews/partials/entete.ejs:16 : <a href=\"/\"><i class=\"fa-solid fa-car\"></i></a>",
+    "correction": "Ajouter un intitulé accessible et masquer l'icône : <a href=\"/compte\" aria-label=\"Mon compte\"><i class=\"fa-solid fa-user\" aria-hidden=\"true\"></i></a>. Faire de même pour le lien de la ligne 16 (par exemple aria-label=\"Trajets\").",
+    "reference": "WCAG 2.4.4, 4.1.2 · RGAA 6.2",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "A11Y-002",
+    "axe": "accessibilite",
+    "regle": "a11y.contraste",
+    "titre": "Contraste de texte insuffisant",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "public/css/style.css",
+        "ligne": 45
+      },
+      {
+        "fichier": "public/css/style.css",
+        "ligne": 69
+      }
+    ],
+    "probleme": "Le texte .details (#a8a8a8 sur fond blanc supposé) a un contraste de 2.38:1, bien en dessous du seuil de 4.5:1. Sa petite taille (0.8rem) le rend encore plus difficile à lire pour les personnes malvoyantes.",
+    "preuve": "public/css/style.css:45 : color: #a8a8a8;\npublic/css/style.css:69 : color: #fff;",
+    "correction": "Assombrir la couleur du texte, par exemple `.details { color: #767676; }` (ratio d'environ 4.54:1 sur blanc) ou plus foncé, et vérifier avec le fond réellement utilisé.",
+    "reference": "WCAG 1.4.3 · RGAA 3.2",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "A11Y-003",
+    "axe": "accessibilite",
+    "regle": "a11y.champ-sans-label",
+    "titre": "Champ de formulaire sans étiquette",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "views/index.ejs",
+        "ligne": 9
+      },
+      {
+        "fichier": "views/index.ejs",
+        "ligne": 10
+      }
+    ],
+    "probleme": "Le champ de recherche « ville » n'a pas de label, d'aria-label ni d'aria-labelledby : seul un placeholder est présent. Il disparaît à la saisie et n'est pas toujours annoncé par les lecteurs d'écran. Le champ de recherche principal du formulaire reste donc mal identifié. Le select voisin n'a pas non plus d'étiquette.",
+    "preuve": "views/index.ejs:9 : <input type=\"text\" name=\"ville\" value=\"<%= ville %>\" placeholder=\"Ville de départ\">\nviews/index.ejs:10 : <select name=\"filtre\">",
+    "correction": "Ajouter un label visible associé : <label for=\"ville\">Ville de départ</label> <input type=\"text\" id=\"ville\" name=\"ville\" value=\"<%= ville %>\">. Faire de même pour le select (par exemple <label for=\"filtre\">Filtrer les trajets</label>).",
+    "reference": "WCAG 1.3.1, 4.1.2 · RGAA 11.1",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "A11Y-004",
+    "axe": "accessibilite",
+    "regle": "a11y.focus-masque",
+    "titre": "Indicateur de focus supprimé",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "public/css/style.css",
+        "ligne": 76
+      }
+    ],
+    "probleme": "La règle supprime l'indicateur de focus sur tous les boutons et liens (outline: 0) sans aucun style :focus ou :focus-visible de remplacement dans le fichier : les utilisateurs au clavier ne voient plus où se trouve le focus, ce qui rend la navigation et l'activation des actions très difficiles.",
+    "preuve": "outline: 0;",
+    "correction": "Supprimer la règle ou ajouter un indicateur visible : button:focus-visible, .bouton:focus-visible, a:focus-visible { outline: 3px solid #005fcc; outline-offset: 2px; }",
+    "reference": "WCAG 2.4.7 · RGAA 10.7",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "A11Y-005",
+    "axe": "accessibilite",
+    "regle": "a11y.message-erreur-non-annonce",
+    "titre": "Message d'erreur vide, signalé par une simple barre rouge",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "views/index.ejs",
+        "ligne": 19
+      }
+    ],
+    "probleme": "Quand une erreur survient, le paragraphe affiché ne contient aucun texte. Le CSS en fait une barre rouge de 4px de haut. L'erreur n'est donc transmise que par la couleur. Elle n'est pas restituée aux lecteurs d'écran : pas de texte, pas de role=\"alert\" ni d'aria-live. Elle n'est pas non plus reliée au champ concerné.",
+    "preuve": "<p class=\"message-erreur\"></p>",
+    "correction": "Afficher un texte explicite décrivant l'erreur, par exemple <p class=\"message-erreur\" role=\"alert\"><%= erreur %></p>. Le relier au champ fautif via aria-describedby et poser aria-invalid=\"true\" sur ce champ.",
+    "reference": "",
+    "source": "enqueteur:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "A11Y-006",
+    "axe": "accessibilite",
+    "regle": "a11y.info-par-couleur",
+    "titre": "Places libres ou prises indiquées uniquement par la couleur",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "views/trajet.ejs",
+        "ligne": 10
+      }
+    ],
+    "probleme": "La disponibilité des places est représentée par des pastilles vides, vertes ou rouges. Aucun texte ni alternative ne les accompagne. Un utilisateur de lecteur d'écran, ou une personne qui ne distingue pas le rouge du vert, ne peut pas connaître le nombre de places disponibles.",
+    "preuve": "<span class=\"<%= i < trajet.places ? 'place libre' : 'place prise' %>\"></span>",
+    "correction": "Ajouter une information textuelle, par exemple « <%= trajet.places %> places libres sur 4 ». Une autre option est un texte masqué visuellement dans chaque pastille (« libre » / « prise »). Marquer alors les pastilles décoratives avec aria-hidden=\"true\".",
+    "reference": "",
+    "source": "enqueteur:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "A11Y-007",
+    "axe": "accessibilite",
+    "regle": "a11y.iframe-sans-titre",
+    "titre": "Cadre de carte sans attribut title",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "views/trajet.ejs",
+        "ligne": 16
+      }
+    ],
+    "probleme": "L'iframe n'a pas de title. Le cadre n'a donc pas de nom accessible, ce qui contrevient au critère RGAA 2.1 et à WCAG 4.1.2. Les lecteurs d'écran l'annoncent sans en indiquer le contenu.",
+    "preuve": "<iframe src=\"https://www.openstreetmap.org/export/embed.html?bbox=-1.66,48.10,-1.62,48.13\" width=\"100%\" height=\"300\"></iframe>",
+    "correction": "Ajouter un title pertinent, par exemple title=\"Carte du trajet autour du campus de Beaulieu\". Proposer aussi une description textuelle de l'itinéraire.",
+    "reference": "",
+    "source": "enqueteur:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "A11Y-008",
+    "axe": "accessibilite",
+    "regle": "a11y.img-sans-alt",
+    "titre": "Image sans alternative textuelle",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "views/index.ejs",
+        "ligne": 25
+      }
+    ],
+    "probleme": "L'avatar n'a pas d'attribut alt. Les lecteurs d'écran annoncent donc le nom du fichier (souvent illisible) pour chaque trajet de la liste, ce qui alourdit la navigation. Le prénom du conducteur est déjà affiché à côté, l'image n'apporte donc pas d'information supplémentaire.",
+    "preuve": "<img src=\"/public/img/avatars/<%= t.avatar %>\" class=\"avatar\">",
+    "correction": "L'avatar est redondant avec le prénom affiché, donc le marquer comme décoratif : <img src=\"/public/img/avatars/<%= t.avatar %>\" class=\"avatar\" alt=\"\">. Si on veut qu'il soit annoncé, utiliser plutôt alt=\"Photo de <%= t.prenom %>\".",
+    "reference": "WCAG 1.1.1 · RGAA 1.1",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "A11Y-009",
+    "axe": "accessibilite",
+    "regle": "a11y.titres",
+    "titre": "Hiérarchie de titres incohérente",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "views/index.ejs",
+        "ligne": 27
+      }
+    ],
+    "probleme": "Les titres de chaque trajet sont en <h3> alors que la page n'a qu'un <h1> au-dessus : il manque le niveau h2. Les utilisateurs de lecteurs d'écran qui naviguent par titres reçoivent une structure incohérente et peuvent croire qu'une section intermédiaire leur échappe.",
+    "preuve": "<h3><%= t.depart %> → <%= t.arrivee %></h3>",
+    "correction": "Remplacer par <h2><%= t.depart %> → <%= t.arrivee %></h2> et garder le style visuel en CSS, ou ajouter un <h2> de section (ex. « Trajets disponibles ») avant la liste.",
+    "reference": "WCAG 1.3.1, 2.4.6 · RGAA 9.1",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "A11Y-010",
+    "axe": "accessibilite",
+    "regle": "a11y.lang-manquant",
+    "titre": "Langue de la page non déclarée",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "views/partials/entete.ejs",
+        "ligne": 2
+      }
+    ],
+    "probleme": "Langue de la page non déclarée (<html> sans attribut lang).",
+    "preuve": "<html>",
+    "correction": "Déclarer la langue principale : <html lang=\"fr\">.",
+    "reference": "WCAG 3.1.1 · RGAA 8.3",
+    "source": "scanner:accessibilite",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "SEC-001",
+    "axe": "securite",
+    "regle": "sec.fichier-sensible",
+    "titre": "Fichier d'environnement .env commité",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": ".env",
+        "ligne": null
+      }
+    ],
+    "probleme": "Fichier d'environnement .env commité (.env commité : il contient en général des secrets).",
+    "preuve": "PORT=****\nSESSION_SECRET=covo****\nGEOCODAGE_CLE=gk_l****\nGEOCODAGE_URL=http****",
+    "correction": "Retirer le fichier du dépôt et de l'historique Git (git rm --cached, puis git filter-repo), révoquer et régénérer les secrets qu'il contient, et l'ajouter au .gitignore.",
+    "reference": "OWASP A02 / A05",
+    "source": "scanner:securite",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "SEC-002",
+    "axe": "securite",
+    "regle": "sec.idor",
+    "titre": "Modification du profil de n'importe quel membre",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "routes/compte.js",
+        "ligne": 27
+      }
+    ],
+    "probleme": "La route vérifie seulement qu'une session existe. Elle met ensuite à jour le membre désigné par req.params.id, sans contrôler que c'est bien l'utilisateur connecté. Un membre peut donc modifier le prénom et le téléphone de n'importe quel autre membre.",
+    "preuve": "router.post(\"/:id/profil\", function (req, res, next) {",
+    "correction": "Utiliser req.session.membre.id dans la requête UPDATE, ou refuser la requête (403) si req.params.id ne correspond pas à l'id de la session.",
+    "reference": "",
+    "source": "enqueteur:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-003",
+    "axe": "securite",
+    "regle": "sec.sql-concat",
+    "titre": "Requête SQL construite par concaténation",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "routes/trajets.js",
+        "ligne": 18
+      }
+    ],
+    "probleme": "Le paramètre req.query.ville est concaténé directement dans la clause LIKE de la requête SQL exécutée par db.all, ce qui permet une injection SQL (ex. ville=' UNION SELECT ... --) et l'extraction de toute la base, dont les téléphones et emails des membres. À noter aussi : ligne 23, eval(req.query.filtre) permet une exécution de code à distance, à corriger en priorité.",
+    "preuve": "    \"WHERE t.depart LIKE '%\" + ville + \"%' ORDER BY t.date\";",
+    "correction": "Utiliser une requête paramétrée : const sql = \"SELECT ... WHERE t.depart LIKE ? ORDER BY t.date\"; db.all(sql, ['%' + ville + '%'], function (err, lignes) { ... }); et supprimer l'eval de req.query.filtre au profit d'un filtrage par liste blanche de champs.",
+    "reference": "OWASP A03, CWE-89",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-004",
+    "axe": "securite",
+    "regle": "sec.exec-commande",
+    "titre": "Exécution de code avec une valeur dynamique",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "routes/trajets.js",
+        "ligne": 23
+      }
+    ],
+    "probleme": "Le paramètre d'URL req.query.filtre est passé directement à eval() côté serveur : n'importe quel visiteur peut exécuter du code JavaScript arbitraire dans le processus Node (ex. require('child_process').execSync(...)), soit une exécution de code à distance.",
+    "preuve": "      liste = lignes.filter(function (trajet) { return eval(req.query.filtre); });",
+    "correction": "Supprimer eval et n'accepter qu'un ensemble fermé de filtres : `const filtres = { places: t => t.places > 0, prixMax: t => t.prix <= Number(req.query.prix) }; const f = filtres[req.query.filtre]; if (f) liste = lignes.filter(f);` (et paramétrer aussi la requête SQL ligne 17-18 avec `LIKE ?`).",
+    "reference": "OWASP A03, CWE-95",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-005",
+    "axe": "securite",
+    "regle": "sec.exposition-fichiers",
+    "titre": "Tout le répertoire du projet est servi en statique",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "server.js",
+        "ligne": 12
+      }
+    ],
+    "probleme": "La racine du projet est servie telle quelle. N'importe qui peut télécharger /covoit.db, qui contient les e-mails, les téléphones, les hachés SHA1 et les jetons de réinitialisation. Les fichiers /.env, /routes/compte.js et le reste du code source sont aussi accessibles.",
+    "preuve": "app.use(express.static(__dirname));",
+    "correction": "Servir uniquement le dossier public : app.use('/public', express.static(path.join(__dirname, 'public'))). Placer la base de données hors de l'arborescence web.",
+    "reference": "",
+    "source": "enqueteur:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-006",
+    "axe": "securite",
+    "regle": "sec.dependance-vulnerable",
+    "titre": "Dépendance avec une vulnérabilité connue",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "package.json",
+        "ligne": 13
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 15
+      }
+    ],
+    "probleme": "Le package.json fige express à 4.17.1, qui embarque une version de qs vulnérable à CVE-2022-24999 : une chaîne de requête forgée (req.query) peut provoquer une pollution de prototype et un déni de service du serveur.",
+    "preuve": "package.json:13 : \"express\": \"4.17.1\",\npackage.json:15 : \"moment\": \"2.29.3\",",
+    "correction": "Mettre à jour express vers une version corrigée (au minimum 4.17.3, idéalement la dernière 4.x maintenue), par exemple \"express\": \"^4.21.2\", puis régénérer le lockfile et relancer les tests.",
+    "reference": "OWASP A06, CVE-2022-24999",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-007",
+    "axe": "securite",
+    "regle": "sec.env-hors-gitignore",
+    "titre": ".env absent du .gitignore",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": ".gitignore",
+        "ligne": null
+      }
+    ],
+    "probleme": ".env absent du .gitignore (projet qui utilise .env (.env, package.json) mais aucun motif du .gitignore n'ignore .env).",
+    "preuve": "motifs du .gitignore : node_modules/",
+    "correction": "Ajouter au .gitignore racine les lignes `.env` et `.env.*` (avec `!.env.example`). Si un .env est déjà commité : git rm --cached .env, puis révoquer les secrets exposés.",
+    "reference": "OWASP A05",
+    "source": "scanner:securite",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "SEC-008",
+    "axe": "securite",
+    "regle": "sec.hash-faible",
+    "titre": "Mot de passe haché en MD5 ou SHA1",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "routes/compte.js",
+        "ligne": 8
+      }
+    ],
+    "probleme": "Le mot de passe reçu dans req.body.mdp est haché avec SHA1 sans sel avant d'être comparé à la colonne mot_de_passe : en cas de fuite de la base, les empreintes se cassent rapidement par dictionnaire ou tables arc-en-ciel.",
+    "preuve": "  return crypto.createHash(\"sha1\").update(mdp).digest(\"hex\");",
+    "correction": "Stocker les mots de passe avec bcrypt (ou argon2) : à l'inscription `await bcrypt.hash(mdp, 12)`, puis à la connexion récupérer le membre par email seul et vérifier avec `await bcrypt.compare(req.body.mdp, membre.mot_de_passe)`.",
+    "reference": "OWASP A02, CWE-328 / CWE-916",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-009",
+    "axe": "securite",
+    "regle": "sec.login-sans-limite",
+    "titre": "Connexion sans limitation des tentatives",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "routes/compte.js",
+        "ligne": 11
+      }
+    ],
+    "probleme": "Aucune limitation du nombre d'essais n'existe, ni par IP ni par compte. Le mot de passe peut donc être attaqué par force brute.",
+    "preuve": "router.post(\"/connexion\", function (req, res, next) {",
+    "correction": "Ajouter express-rate-limit, ou un verrouillage progressif par compte et par IP, sur /compte/connexion.",
+    "reference": "",
+    "source": "enqueteur:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-010",
+    "axe": "securite",
+    "regle": "sec.route-sans-auth",
+    "titre": "Publication de commentaires sans authentification",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "routes/trajets.js",
+        "ligne": 44
+      }
+    ],
+    "probleme": "N'importe qui peut publier un commentaire sous un nom d'auteur choisi librement, ce qui permet d'usurper l'identité d'un membre. Le trajet visé n'est pas vérifié non plus. Combiné au rendu non échappé, cela permet un XSS stocké par un attaquant anonyme.",
+    "preuve": "router.post(\"/trajet/:id/commentaire\", function (req, res) {",
+    "correction": "Exiger une session, prendre l'auteur depuis req.session.membre et vérifier que le trajet existe.",
+    "reference": "",
+    "source": "enqueteur:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-011",
+    "axe": "securite",
+    "regle": "sec.cookie-sans-httponly",
+    "titre": "Cookie sans HttpOnly ou sans Secure",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "server.js",
+        "ligne": 17
+      }
+    ],
+    "probleme": "Le cookie de session express-session (identifiant de la session qui porte req.session.membre, donc l'authentification) est posé avec httpOnly: false et secure: false : il est lisible par document.cookie, donc volable via toute XSS, et transmis en clair sur HTTP, ce qui permet le détournement de session.",
+    "preuve": "  cookie: { secure: false, httpOnly: false },",
+    "correction": "Configurer le cookie ainsi : cookie: { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' } (avec app.set('trust proxy', 1) derrière un proxy HTTPS).",
+    "reference": "OWASP A05 / A07, CWE-1004",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-012",
+    "axe": "securite",
+    "regle": "sec.exposition-donnees-personnelles",
+    "titre": "Téléphone des conducteurs affiché aux visiteurs anonymes",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "views/index.ejs",
+        "ligne": 28
+      }
+    ],
+    "probleme": "La page d'accueil est publique, sans authentification. Elle affiche le numéro de téléphone de tous les conducteurs, et la requête sous-jacente récupère aussi leur e-mail.",
+    "preuve": "<p class=\"details\"><%= t.dateLisible %> · <%= t.prix %> € · <%= t.prenom %> · <%= t.telephone %></p>",
+    "correction": "N'afficher les coordonnées qu'aux passagers connectés ayant réservé le trajet. Ne plus sélectionner telephone et email dans la requête de liste.",
+    "reference": "",
+    "source": "enqueteur:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-013",
+    "axe": "securite",
+    "regle": "sec.xss",
+    "titre": "Rendu HTML non échappé d'une valeur dynamique",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "views/trajet.ejs",
+        "ligne": 22
+      }
+    ],
+    "probleme": "Le texte des commentaires (c.texte), saisi par n'importe quel visiteur via le formulaire POST /trajet/:id/commentaire, est rendu sans échappement avec <%- %>. Cela permet une XSS stockée : un script injecté s'exécute chez tous les visiteurs de la page du trajet.",
+    "preuve": "      <p><%- c.texte %></p>",
+    "correction": "Remplacer par <p><%= c.texte %></p> pour échapper le HTML. Si un formatage riche est nécessaire, assainir côté serveur avec une bibliothèque comme DOMPurify ou sanitize-html avant le rendu.",
+    "reference": "OWASP A03, CWE-79",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "SEC-014",
+    "axe": "securite",
+    "regle": "sec.fixation-session",
+    "titre": "Session non régénérée à la connexion",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "routes/compte.js",
+        "ligne": 16
+      }
+    ],
+    "probleme": "L'identifiant de session n'est pas renouvelé après l'authentification, ce qui permet une fixation de session. De plus, l'objet membre complet est stocké en session, y compris le haché du mot de passe et le jeton de réinitialisation.",
+    "preuve": "req.session.membre = membre;",
+    "correction": "Appeler req.session.regenerate() avant d'enregistrer le membre. Ne stocker en session que l'id et les champs non sensibles.",
+    "reference": "",
+    "source": "enqueteur:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-001",
+    "axe": "greenit",
+    "regle": "green.image-lourde",
+    "titre": "Images et médias trop lourds",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "public/img/avatars/membre-1.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/avatars/membre-2.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/campus.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/avatars/membre-3.png",
+        "ligne": null
+      }
+    ],
+    "probleme": "Images et médias trop lourds (1,1 Mo, PNG, 700×700 px).",
+    "preuve": "public/img/avatars/membre-1.png : 1,1 Mo, PNG, 700×700 px\npublic/img/avatars/membre-2.png : 1,2 Mo, PNG, 700×700 px\npublic/img/campus.png : 3,3 Mo, PNG, 1700×900 px\npublic/img/avatars/membre-3.png : 840,4 Ko, PNG, 700×700 px",
+    "correction": "Redimensionner l'image à sa taille d'affichage (×2 au plus pour les écrans haute densité), la convertir en WebP ou AVIF et la compresser (qualité 75-80) : gain typique de 70 à 90 %.",
+    "reference": "RGESN 5.2",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-002",
+    "axe": "greenit",
+    "regle": "green.polling",
+    "titre": "Interrogation périodique du serveur (polling)",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "public/js/carte.js",
+        "ligne": 7
+      }
+    ],
+    "probleme": "Le script interroge /api/places toutes les 2 s, sans condition et même lorsque l'onglet est caché, sur une page servie en production (public/js). Chaque visiteur génère environ 1 800 requêtes par heure, souvent pour une réponse identique.",
+    "preuve": "setInterval(function () {",
+    "correction": "Faire pousser les changements par le serveur (SSE ou WebSocket). À défaut, espacer l'intervalle à 30-60 s et suspendre le polling quand `document.visibilityState === 'hidden'`, par exemple `if (document.hidden) return;` au début du callback, avec relance sur `visibilitychange`.",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-003",
+    "axe": "greenit",
+    "regle": "green.poids-page",
+    "titre": "Pages au-delà du budget de poids ou de requêtes",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "views/index.ejs",
+        "ligne": null
+      }
+    ],
+    "probleme": "Pages au-delà du budget de poids ou de requêtes (views/index.ejs : 3,3 Mo de ressources locales, 2 requêtes dont 0 externes (0 domaine(s), poids non mesuré) ; plus lourdes : public/img/campus.png (3,3 Mo)).",
+    "preuve": "views/index.ejs : 3,3 Mo de ressources locales, 2 requêtes dont 0 externes (0 domaine(s), poids non mesuré) ; plus lourdes : public/img/campus.png (3,3 Mo)",
+    "correction": "Fixer un budget par écran (par exemple 1 Mo et 40 requêtes, cf. EcoIndex) et le tenir : optimiser les images les plus lourdes, retirer les bibliothèques et services tiers non indispensables.",
+    "reference": "RGESN 6.1",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-004",
+    "axe": "greenit",
+    "regle": "green.format-image",
+    "titre": "Format d'image inadapté au contenu",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "public/img/avatars/membre-1.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/avatars/membre-2.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/avatars/membre-3.png",
+        "ligne": null
+      },
+      {
+        "fichier": "public/img/campus.png",
+        "ligne": null
+      }
+    ],
+    "probleme": "Format d'image inadapté au contenu (PNG RGB sans transparence (photo probable), 700×700 px, 1,1 Mo).",
+    "preuve": "public/img/avatars/membre-1.png : PNG RGB sans transparence (photo probable), 700×700 px, 1,1 Mo\npublic/img/avatars/membre-2.png : PNG RGB sans transparence (photo probable), 700×700 px, 1,2 Mo\npublic/img/avatars/membre-3.png : PNG RGB sans transparence (photo probable), 700×700 px, 840,4 Ko\npublic/img/campus.png : PNG RGB sans transparence (photo probable), 1700×900 px, 3,3 Mo",
+    "correction": "Pour une photo, utiliser WebP ou AVIF (ou JPEG à défaut) : le PNG est sans perte et pèse souvent 3 à 5 fois plus. Garder le PNG pour les logos et images avec transparence.",
+    "reference": "RGESN 5.1",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-005",
+    "axe": "greenit",
+    "regle": "green.dependance-lourde",
+    "titre": "Bibliothèques lourdes pour quelques usages",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "views/partials/entete.ejs",
+        "ligne": 8
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 10
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 15
+      }
+    ],
+    "probleme": "Le partiel d'en-tête est inclus sur toutes les pages : chaque visite charge la feuille Font Awesome complète non minifiée (~100 Ko de CSS) plus les polices associées (~300 Ko), alors que seules 2 icônes (fa-car, fa-user) sont utilisées.",
+    "preuve": "views/partials/entete.ejs:8 : <link rel=\"stylesheet\" href=\"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.css\">\npackage.json:10 : \"axios\": \"0.27.2\",\npackage.json:15 : \"moment\": \"2.29.3\",",
+    "correction": "Remplacer le lien par deux SVG inline (ou un petit sprite `/public/img/icones.svg` avec `<use href=\"#car\">`), soit quelques centaines d'octets ; à défaut, utiliser au minimum `all.min.css` ou seulement `fontawesome.min.css` + `solid.min.css`.",
+    "reference": "RGESN 6.5",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-006",
+    "axe": "greenit",
+    "regle": "green.select-sans-limite",
+    "titre": "Lectures en base sans sélection de colonnes ni limite",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "routes/trajets.js",
+        "ligne": 17
+      },
+      {
+        "fichier": "routes/trajets.js",
+        "ligne": 38
+      }
+    ],
+    "probleme": "La liste des trajets lit toutes les colonnes de `trajets` (t.*) plus les données personnelles du conducteur (téléphone, email, avatar) pour toutes les lignes, sans LIMIT : volume transféré et traité croissant avec la base à chaque appel. À noter hors périmètre green : la requête est concaténée avec `ville` (injection SQL) et `eval(req.query.filtre)` permet l'exécution de code arbitraire, à corriger en priorité.",
+    "preuve": "routes/trajets.js:17 : const sql = \"SELECT t.*, m.prenom, m.telephone, m.email, m.avatar FROM trajets t JOIN membres m ON m.id = t.conducteur_id \" +\nroutes/trajets.js:38 : db.all(\"SELECT * FROM commentaires WHERE trajet_id = ?\", [trajet.id], function (err2, commentaires) {",
+    "correction": "Sélectionner uniquement les colonnes affichées et paginer avec une requête paramétrée : `SELECT t.id, t.depart, t.arrivee, t.date, m.prenom FROM trajets t JOIN membres m ON m.id = t.conducteur_id WHERE t.depart LIKE ? ORDER BY t.date LIMIT 20 OFFSET ?` avec `['%' + ville + '%', offset]`. Supprimer l'`eval` au profit de filtres explicites côté SQL.",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-007",
+    "axe": "greenit",
+    "regle": "green.composant-masque",
+    "titre": "Carte ou graphique chargé dans un élément jamais affiché",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "public/js/carte.js",
+        "ligne": 2
+      }
+    ],
+    "probleme": "La carte Leaflet est initialisée dans `#carte-fond`, masqué par `.carte-fond { display: none }` : la bibliothèque Leaflet et les tuiles OpenStreetMap sont téléchargées et la carte est calculée sans jamais être visible, à chaque chargement de page incluant ce script.",
+    "preuve": "var carte = L.map(\"carte-fond\").setView([48.1173, -1.6383], 15);",
+    "correction": "Supprimer l'initialisation de la carte (et l'inclusion de Leaflet) si elle n'est plus affichée, ou ne l'initialiser que si l'élément est visible : `var el = document.getElementById('carte-fond'); if (el && el.offsetParent !== null) { /* L.map(...) */ }`, avec un chargement dynamique de Leaflet à ce moment-là.",
+    "reference": "RGESN 6.5",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-008",
+    "axe": "greenit",
+    "regle": "green.rechargement-complet",
+    "titre": "Rechargement complet de la page après une réservation",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "public/js/carte.js",
+        "ligne": 18
+      }
+    ],
+    "probleme": "Après la réservation, location.reload() redemande toute la page : HTML, commentaires, image d'avatar, iframe OpenStreetMap et scripts tiers. Seul le nombre de places a pourtant changé, et le script sait déjà le mettre à jour dans le DOM.",
+    "preuve": "fetch(\"/api/reserver/\" + id, { method: \"POST\" }).then(function () { location.reload(); });",
+    "correction": "Faire renvoyer par l'API de réservation le nouveau nombre de places, puis mettre à jour uniquement les pastilles .place côté client, sans recharger la page.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-009",
+    "axe": "greenit",
+    "regle": "green.api-sans-cache",
+    "titre": "Géocodage externe répété sans cache pour les mêmes adresses",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "routes/trajets.js",
+        "ligne": 9
+      }
+    ],
+    "probleme": "La fonction coordonnees() appelle l'API de géocodage à chaque affichage de la liste, pour chaque trajet. Les mêmes villes de départ (souvent quelques-unes seulement sur un campus) sont géocodées encore et encore, d'une requête à l'autre comme au sein d'une même page. Le constat N+1 de la ligne 25 porte sur la boucle ; celui-ci porte sur l'absence de mémorisation des résultats.",
+    "preuve": "const { data } = await axios.get(process.env.GEOCODAGE_URL, {",
+    "correction": "Mémoriser les coordonnées par adresse : un Map en mémoire avec une durée de vie, ou mieux, des colonnes lat/lng dans la table trajets remplies une seule fois à la création du trajet.",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-010",
+    "axe": "greenit",
+    "regle": "green.requete-boucle",
+    "titre": "Requêtes réseau ou base de données dans une boucle (N+1)",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "routes/trajets.js",
+        "ligne": 25
+      }
+    ],
+    "probleme": "Pour chaque trajet de la liste, un appel de géocodage `coordonnees()` est fait l'un après l'autre avec `await`. Une page de N trajets coûte donc N requêtes réseau en série, souvent pour les mêmes villes de départ. Cela allonge le temps de réponse de la page principale et sollicite inutilement le service de géocodage.",
+    "preuve": "for (const trajet of liste) {",
+    "correction": "Dédupliquer les villes avec `const villes = [...new Set(liste.map(t => t.depart))]`, puis les géocoder en un lot `await Promise.all(villes.map(coordonnees))`. Mettre le résultat en cache, en mémoire (Map avec TTL) ou en base (colonnes lat/lon), pour ne plus géocoder à chaque requête. Remplacer aussi `moment` par `Intl.DateTimeFormat('fr-FR', {...})`.",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-011",
+    "axe": "greenit",
+    "regle": "green.compression-absente",
+    "titre": "Réponses du serveur envoyées sans compression",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "server.js",
+        "ligne": 8
+      }
+    ],
+    "probleme": "Le serveur Express sert du HTML (vues EJS) et des fichiers statiques sans compression gzip ni brotli, et aucun proxy compressant n'apparaît dans le dépôt. Chaque réponse texte est donc transmise en entier, soit 60 à 80 % d'octets en trop sur le réseau.",
+    "preuve": "const app = express();",
+    "correction": "Installer le paquet `compression` et l'ajouter avant les autres middlewares : `const compression = require(\"compression\"); app.use(compression());`. Autre solution : activer `gzip on;` ou brotli sur le proxy nginx de production.",
+    "reference": "RGESN 6.3",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-012",
+    "axe": "greenit",
+    "regle": "green.image-surdimensionnee",
+    "titre": "Images bien plus grandes que leur taille d'affichage",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "views/index.ejs",
+        "ligne": 25
+      }
+    ],
+    "probleme": "Images bien plus grandes que leur taille d'affichage (3 images de public/img/avatars/ (chemin dynamique), jusqu'à 700 px de large pour 48 px affichés (jusqu'à 1,2 Mo)).",
+    "preuve": "<img src=\"/public/img/avatars/<%= t.avatar %>\" class=\"avatar\">",
+    "correction": "Redimensionner l'image à 96 px de large au plus (×2 pour les écrans haute densité) et proposer plusieurs tailles avec `srcset`/`sizes`.",
+    "reference": "RGESN 6.4",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-013",
+    "axe": "greenit",
+    "regle": "green.ressource-globale",
+    "titre": "Script carte.js inclus sur toutes les pages via le pied commun",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "views/partials/pied.ejs",
+        "ligne": 4
+      }
+    ],
+    "probleme": "carte.js est exécuté sur toutes les pages, y compris l'accueil. Il y initialise une carte Leaflet et ses tuiles, alors que seule la page trajet utilise la mise à jour des places et la fonction reserver(). Cela coûte du téléchargement, du temps de parsing et du travail CPU inutiles.",
+    "preuve": "<script src=\"/public/js/carte.js\"></script>",
+    "correction": "Ne charger ce script que dans trajet.ejs, avec defer. Supprimer l'initialisation de la carte masquée et garder uniquement la logique des places et de la réservation.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-014",
+    "axe": "greenit",
+    "regle": "green.service-tiers",
+    "titre": "Services tiers chargés sans action de l'utilisateur",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "views/partials/entete.ejs",
+        "ligne": 10
+      },
+      {
+        "fichier": "views/trajet.ejs",
+        "ligne": 16
+      },
+      {
+        "fichier": "public/js/carte.js",
+        "ligne": 3
+      }
+    ],
+    "probleme": "Leaflet (JS ~145 Ko, CSS ~15 Ko) est chargé depuis unpkg.com dans l'en-tête partagé, donc sur toutes les pages (y compris /compte), même celles sans carte, avec un script bloquant le rendu dans le <head>. Cela ajoute des requêtes tierces et du poids inutiles à chaque visite.",
+    "preuve": "views/partials/entete.ejs:10 : <script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\"></script>\nviews/trajet.ejs:16 : <iframe src=\"https://www.openstreetmap.org/export/embed.html?bbox=-1.66,48.10,-1.62,48.13\" width=\"100%\" height=\"300\"></iframe>\npublic/js/carte.js:3 : L.tileLayer(\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\", { maxZoom: 19 }).addTo(carte);",
+    "correction": "Retirer Leaflet de l'en-tête commun et ne l'inclure (en `defer`, de préférence auto-hébergé) que dans les vues qui affichent une carte, ou le charger à la demande via une façade (image statique + bouton « Afficher la carte »).",
+    "reference": "RGESN 4.4",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-015",
+    "axe": "greenit",
+    "regle": "green.index-manquant",
+    "titre": "Aucun index sur les colonnes de jointure et de tri des trajets",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "db.js",
+        "ligne": 8
+      },
+      {
+        "fichier": "db.js",
+        "ligne": 11
+      }
+    ],
+    "probleme": "La liste des trajets joint sur conducteur_id et trie sur date, mais aucun index n'existe sur ces colonnes. Chaque affichage déclenche donc un tri complet en mémoire.",
+    "preuve": "db.js:8 : db.run(`CREATE TABLE IF NOT EXISTS trajets (id INTEGER PRIMARY KEY, conducteur_id INTEGER, depart TEXT,\ndb.js:11 : db.run(`CREATE TABLE IF NOT EXISTS commentaires (id INTEGER PRIMARY KEY, trajet_id INTEGER, auteur TEXT, texte TEXT)`);",
+    "correction": "Ajouter CREATE INDEX IF NOT EXISTS idx_trajets_date ON trajets(date) et CREATE INDEX IF NOT EXISTS idx_trajets_conducteur ON trajets(conducteur_id).",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-016",
+    "axe": "greenit",
+    "regle": "green.lazy-loading",
+    "titre": "Images et iframes chargées même si elles ne sont pas affichées",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "views/index.ejs",
+        "ligne": 25
+      },
+      {
+        "fichier": "views/trajet.ejs",
+        "ligne": 16
+      }
+    ],
+    "probleme": "Images et iframes chargées même si elles ne sont pas affichées (`<img>` sans `loading=\"lazy\"`).",
+    "preuve": "views/index.ejs:25 : <img src=\"/public/img/avatars/<%= t.avatar %>\" class=\"avatar\">\nviews/trajet.ejs:16 : <iframe src=\"https://www.openstreetmap.org/export/embed.html?bbox=-1.66,48.10,-1.62,48.13\" width=\"100%\" height=\"300\"></iframe>",
+    "correction": "Ajouter `loading=\"lazy\"` (et `width`/`height` pour éviter les décalages) aux images et iframes situées sous la ligne de flottaison : elles ne seront téléchargées que si l'utilisateur défile jusqu'à elles.",
+    "reference": "RGESN 6.5",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-017",
+    "axe": "greenit",
+    "regle": "green.dom-recalcule",
+    "titre": "Recherche DOM refaite à chaque tour de la minuterie",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "public/js/carte.js",
+        "ligne": 11
+      }
+    ],
+    "probleme": "Les pastilles sont recherchées dans le DOM toutes les 2 secondes, alors que leur nombre est fixe (4 éléments générés côté serveur). En plus, la classe de chaque pastille est réécrite même quand la valeur reçue est identique, ce qui provoque des recalculs de style inutiles.",
+    "preuve": "var points = zonePlaces.querySelectorAll(\".place\");",
+    "correction": "Faire la recherche querySelectorAll une seule fois, en dehors de setInterval. Mémoriser la dernière valeur de d.places et ne modifier les classes que si elle a changé.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-018",
+    "axe": "greenit",
+    "regle": "green.session-volumineuse",
+    "titre": "Ligne membre complète stockée en session",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "routes/compte.js",
+        "ligne": 16
+      }
+    ],
+    "probleme": "La ligne entière issue de SELECT * (hash du mot de passe, jeton, téléphone, avatar…) est stockée en session. Elle est donc sérialisée et réécrite à chaque requête, alors que seuls l'id et le prénom sont utilisés.",
+    "preuve": "req.session.membre = membre;",
+    "correction": "Ne stocker que l'id et le prénom, et sélectionner uniquement ces colonnes dans la requête de connexion.",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-019",
+    "axe": "greenit",
+    "regle": "green.cache-absent",
+    "titre": "Ressources statiques servies sans politique de cache",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "server.js",
+        "ligne": 12
+      }
+    ],
+    "probleme": "Les fichiers statiques sont servis sans en-tête Cache-Control durable : à chaque visite, le navigateur revalide ou retélécharge CSS, JS et images, ce qui crée des requêtes et des transferts inutiles. Le gain reste modéré grâce aux ETag par défaut. Par ailleurs, servir `__dirname` expose aussi tout le code source du serveur.",
+    "preuve": "app.use(express.static(__dirname));",
+    "correction": "Placer les ressources dans un dossier dédié et leur donner une durée de cache : `app.use(express.static(path.join(__dirname, 'public'), { maxAge: '7d' }))`. Pour les fichiers dont le nom contient une empreinte, utiliser `{ maxAge: '1y', immutable: true }`.",
+    "reference": "RGESN 6.2",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-020",
+    "axe": "greenit",
+    "regle": "green.session-systematique",
+    "titre": "Sessions créées et stockées pour chaque visiteur",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "server.js",
+        "ligne": 16
+      }
+    ],
+    "probleme": "Avec `saveUninitialized: true` et `resave: true`, une session est créée et stockée pour chaque visiteur, même anonyme ou robot, puis réécrite à chaque requête. De plus, `express.static` est monté avant le middleware de session, mais toutes les pages dynamiques déclenchent ces écritures inutiles dans le store.",
+    "preuve": "saveUninitialized: true,",
+    "correction": "Passer à `resave: false, saveUninitialized: false` : la session n'est alors créée qu'au moment où `req.session.membre` est défini (connexion), et elle n'est réécrite que si elle est modifiée.",
+    "reference": "RGESN 7.2",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-021",
+    "axe": "greenit",
+    "regle": "green.script-bloquant",
+    "titre": "Scripts bloquants dans l'en-tête de la page",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "views/partials/entete.ejs",
+        "ligne": 10
+      }
+    ],
+    "probleme": "Scripts bloquants dans l'en-tête de la page (`<script src>` dans `<head>` sans `defer` ni `async`).",
+    "preuve": "<script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\"></script>",
+    "correction": "Ajouter `defer` aux scripts de l'en-tête (ou les placer en fin de `<body>`) : la page s'affiche sans attendre leur téléchargement.",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  }
+]

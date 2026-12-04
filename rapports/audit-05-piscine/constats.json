@@ -1,0 +1,110 @@
+[
+  {
+    "id": "A11Y-001",
+    "axe": "accessibilite",
+    "regle": "a11y.img-sans-alt",
+    "titre": "Image sans alternative textuelle",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "public/index.html",
+        "ligne": 68
+      }
+    ],
+    "probleme": "Le plan d'accès (img/plan.svg) n'a pas d'attribut alt : un lecteur d'écran annoncera le nom du fichier ou rien. L'image porte de l'information (localisation, accès), donc les utilisateurs non-voyants n'en ont pas d'équivalent textuel.",
+    "preuve": "<img src=\"img/plan.svg\" width=\"480\" height=\"300\">",
+    "correction": "Ajouter une alternative décrivant le plan, par ex. : <img src=\"img/plan.svg\" width=\"480\" height=\"300\" alt=\"Plan d'accès : 12 avenue des Tilleuls, à proximité de l'arrêt de bus « Piscine » (lignes 21 et 64)\">. Si le paragraphe voisin suffit, préciser alt=\"Plan d'accès au 12 avenue des Tilleuls\".",
+    "reference": "WCAG 1.1.1 · RGAA 1.1",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-001",
+    "axe": "greenit",
+    "regle": "green.index-manquant",
+    "titre": "Pas d'index sur creneaux.debut, colonne filtrée et triée",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "scripts/initialiser.js",
+        "ligne": 6
+      }
+    ],
+    "probleme": "La liste filtre sur `debut >= datetime('now')` et trie par défaut sur debut. Sans index, chaque appel parcourt toute la table puis la trie, et la table grossit sans cesse.",
+    "preuve": "CREATE TABLE IF NOT EXISTS creneaux (id INTEGER PRIMARY KEY, bassin TEXT, debut TEXT, fin TEXT, places_restantes INTEGER);",
+    "correction": "Ajouter `CREATE INDEX IF NOT EXISTS idx_creneaux_debut ON creneaux(debut);`. Si les tris par bassin ou par places sont fréquents, ajouter aussi des index composites (bassin, debut).",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-002",
+    "axe": "greenit",
+    "regle": "green.requete-recompilee",
+    "titre": "Requête SQL des créneaux recompilée à chaque appel",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "src/routes/creneaux.js",
+        "ligne": 13
+      },
+      {
+        "fichier": "src/routes/creneaux.js",
+        "ligne": 21
+      },
+      {
+        "fichier": "src/routes/creneaux.js",
+        "ligne": 27
+      }
+    ],
+    "probleme": "db.prepare est appelé dans le gestionnaire de la route : la requête est analysée et compilée à chaque requête HTTP, alors que seule la colonne de tri varie parmi trois valeurs connues.",
+    "preuve": "src/routes/creneaux.js:13 : .prepare(`SELECT id, bassin, debut, fin, places_restantes FROM creneaux\nsrc/routes/creneaux.js:21 : const { presents, capacite } = db.prepare(\"SELECT presents, capacite FROM affluence WHERE id = 1\").get();\nsrc/routes/creneaux.js:27 : const maj = db.prepare(\"UPDATE creneaux SET places_restantes = places_restantes - 1 WHERE id = ? AND places_restantes > 0\")",
+    "correction": "Préparer une fois au chargement du module trois requêtes, une par valeur de TRI, puis choisir la bonne dans le gestionnaire.",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-003",
+    "axe": "greenit",
+    "regle": "green.formateur-recree",
+    "titre": "Intl.DateTimeFormat recréé à chaque appel, deux fois par créneau",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "public/js/app.js",
+        "ligne": 4
+      }
+    ],
+    "probleme": "Un nouveau formateur Intl.DateTimeFormat est construit à chaque appel de formaterHeure. Cette construction est coûteuse, car elle charge les données de locale. La fonction est appelée deux fois par créneau dans la boucle de rendu (lignes 28 et 32), avec la même date à chaque fois. La liste étant reconstruite à chaque changement de tri et après chaque réservation, ce coût se répète souvent.",
+    "preuve": "return new Intl.DateTimeFormat(\"fr-FR\", { weekday: \"long\", hour: \"2-digit\", minute: \"2-digit\" }).format(new Date(iso));",
+    "correction": "Créer le formateur une seule fois, au niveau du module : const FORMAT_HEURE = new Intl.DateTimeFormat(\"fr-FR\", {...}). Utiliser ensuite FORMAT_HEURE.format(...). Dans la boucle, calculer le libellé une seule fois par créneau et le réutiliser pour le texte et pour l'aria-label.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  },
+  {
+    "id": "GREEN-004",
+    "axe": "greenit",
+    "regle": "green.polling",
+    "titre": "Interrogation périodique du serveur (polling)",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "public/js/app.js",
+        "ligne": 58
+      }
+    ],
+    "probleme": "chargerAffluence est appelé toutes les 60 s sans condition. La requête part donc même quand l'onglet est caché ou que l'affluence n'a pas changé, ce qui génère du trafic réseau et une charge serveur inutiles. Le gaspillage reste modéré vu l'intervalle d'une minute.",
+    "preuve": "setInterval(chargerAffluence, 60 * 1000);",
+    "correction": "Suspendre le polling quand l'onglet est caché : `setInterval(() => { if (document.visibilityState === 'visible') chargerAffluence(); }, 60000);`. Recharger aussi au retour sur l'onglet via l'événement `visibilitychange`. Si possible, utiliser SSE ou un ETag/304 côté serveur.",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli"
+  }
+]

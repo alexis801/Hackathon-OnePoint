@@ -1,0 +1,22 @@
+{"t": 1796397158.783, "type": "debut", "depot": "audit-05-piscine", "axes": ["accessibilite", "securite", "greenit"], "backend": "claude-cli", "enqueteur": true}
+{"t": 1796397158.783, "type": "inventaire", "fichiers": 19, "assets": 0, "generes": [], "manifestes": ["package.json"], "illisibles": []}
+{"t": 1796397158.796, "type": "scanner", "axe": "accessibilite", "candidats": 1, "certains": 0, "duree": 0.0}
+{"t": 1796397158.801, "type": "scanner", "axe": "securite", "candidats": 1, "certains": 0, "duree": 0.01}
+{"t": 1796397158.857, "type": "scanner", "axe": "greenit", "candidats": 1, "certains": 0, "duree": 0.06}
+{"t": 1796397162.906, "type": "llm", "backend": "claude-cli", "etape": "juge", "regle": "green.polling", "succes": true, "tentatives": 1, "duree": 4.05}
+{"t": 1796397163.02, "type": "llm", "backend": "claude-cli", "etape": "juge", "regle": "a11y.img-sans-alt", "succes": true, "tentatives": 1, "duree": 4.16}
+{"t": 1796397163.622, "type": "llm", "backend": "claude-cli", "etape": "juge", "regle": "sec.sql-concat", "succes": true, "tentatives": 1, "duree": 4.76}
+{"t": 1796397163.622, "type": "rejet_juge", "regle": "sec.sql-concat", "fichier": "src/routes/creneaux.js", "ligne": 14, "raison": "La valeur interpolée `colonne` ne vient pas directement de `req.query.tri` : elle est prise dans la liste blanche `TRI`, avec \"debut\" par défaut. `LIMIT` et `OFFSET` sont passés en paramètres `?`, et `req.query.page` passe par `parseInt`. L'entrée utilisateur ne peut donc pas injecter de SQL."}
+{"t": 1796397172.791, "type": "llm", "backend": "claude-cli", "etape": "enqueteur", "regle": "accessibilite", "succes": true, "tentatives": 1, "duree": 9.17}
+{"t": 1796397172.791, "type": "enqueteur", "axe": "accessibilite", "sous_agent": "", "fichiers": 3, "lots": 1, "proposes": 0}
+{"t": 1796397177.719, "type": "llm", "backend": "claude-cli", "etape": "enqueteur", "regle": "securite", "succes": true, "tentatives": 1, "duree": 4.93}
+{"t": 1796397177.72, "type": "enqueteur", "axe": "securite", "sous_agent": "", "fichiers": 12, "lots": 1, "proposes": 0}
+{"t": 1796397184.496, "type": "llm", "backend": "claude-cli", "etape": "enqueteur", "regle": "greenit", "succes": true, "tentatives": 1, "duree": 6.77}
+{"t": 1796397184.496, "type": "enqueteur", "axe": "greenit", "sous_agent": "front", "fichiers": 4, "lots": 1, "proposes": 1}
+{"t": 1796397199.222, "type": "llm", "backend": "claude-cli", "etape": "enqueteur", "regle": "greenit", "succes": true, "tentatives": 1, "duree": 14.72}
+{"t": 1796397199.222, "type": "enqueteur", "axe": "greenit", "sous_agent": "back", "fichiers": 7, "lots": 1, "proposes": 5}
+{"t": 1796397199.222, "type": "doublon_enqueteur", "regle": "green.donnees-sans-purge", "fichier": "scripts/initialiser.js", "ligne": 7}
+{"t": 1796397199.222, "type": "verification_enqueteur", "proposes": 6, "gardes": 5}
+{"t": 1796397206.514, "type": "llm", "backend": "claude-cli", "etape": "redacteur", "regle": "", "succes": true, "tentatives": 1, "duree": 7.29}
+{"t": 1796397206.515, "type": "redacteur", "priorites": ["A11Y-001", "GREEN-001", "GREEN-004", "GREEN-002", "GREEN-003"]}
+{"t": 1796397206.516, "type": "fin", "constats": 5, "duree": 47.7, "compteurs": {"llm_appels": 8, "rejets_juge": 1, "doublons_enqueteur": 1}}
