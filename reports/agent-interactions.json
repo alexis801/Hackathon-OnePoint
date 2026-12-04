@@ -1,0 +1,53 @@
+{
+  "agent": "interactions",
+  "project": "audit-01-vitrine",
+  "summary": "3 problème(s) détecté(s).",
+  "findings": [
+    {
+      "id": "INTER-001",
+      "category": "Navigation clavier",
+      "title": "Commandes interactives non accessibles au clavier",
+      "severity": "high",
+      "file": "index.html",
+      "line": 19,
+      "code_evidence": "<div class=\"burger\" onclick=\"basculerMenu()\">☰</div>\n<div class=\"fleche gauche\" onclick=\"carrouselPrecedent()\">‹</div>\n<div class=\"fleche droite\" onclick=\"carrouselSuivant()\">›</div>",
+      "explanation": "Ces div déclenchent des actions mais ne sont pas nativement focalisables ni activables au clavier. Le code fourni ne montre aucun mécanisme clavier associé.",
+      "recommendation": "Utiliser des boutons natifs pour ces commandes et leur donner un nom accessible pertinent.",
+      "confidence": "medium",
+      "verification": "manual"
+    },
+    {
+      "id": "INTER-002",
+      "category": "focus",
+      "title": "Indicateur de focus supprimé",
+      "severity": "high",
+      "file": "css/style.css",
+      "line": 14,
+      "code_evidence": "*:focus {\n  outline: none;\n}",
+      "explanation": "Cette règle supprime l’indicateur de focus natif de tous les éléments focalisés. Aucun indicateur de remplacement n’apparaît dans le CSS fourni.",
+      "recommendation": "Conserver l’indicateur natif ou définir un style de focus suffisamment visible pour les éléments interactifs.",
+      "confidence": "high",
+      "verification": "automated"
+    },
+    {
+      "id": "INTER-003",
+      "category": "formulaire",
+      "title": "Champs obligatoires signalés uniquement par leur bordure",
+      "severity": "medium",
+      "file": "js/inscription.js",
+      "line": 18,
+      "code_evidence": "if (manquant) {\n  $(\".obligatoire\").css(\"border-color\", \"#d0021b\");\n  return;\n}",
+      "explanation": "En cas de champ manquant, le code ne modifie que la couleur de bordure puis interrompt la soumission. Aucun message d’erreur ni autre retour accessible n’est fourni dans cet extrait.",
+      "recommendation": "Afficher un message d’erreur associé aux champs concernés et communiquer l’état d’erreur de manière accessible.",
+      "confidence": "high",
+      "verification": "manual"
+    }
+  ],
+  "manual_checks": [
+    "Vérifier au clavier la visibilité du focus sur les composants interactifs.",
+    "Vérifier dans le HTML si les erreurs sont annoncées et associées aux champs par un mécanisme non visible dans les extraits fournis.",
+    "Vérifier dans les scripts non fournis si un mécanisme clavier est ajouté à ces éléments.",
+    "Vérifier si l’affichage du tableau de bord après connexion est annoncé aux technologies d’assistance.",
+    "Vérifier si l’ancien carrousel est utilisé sur une page et, si oui, si son défilement automatique peut être mis en pause ou arrêté par l’utilisateur."
+  ]
+}

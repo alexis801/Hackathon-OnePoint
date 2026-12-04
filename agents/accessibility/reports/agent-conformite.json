@@ -1,6 +1,9 @@
 {
+  "schema_version": "1.0",
   "agent": "conformite",
-  "summary": "6 findings examinés. Les correspondances proposées sont des pistes à confirmer sur le rendu et le comportement de la page ; l’analyse statique ne suffit pas à établir la conformité.",
+  "project": "audit-01-vitrine",
+  "summary": "Correspondances proposées pour les constats dont le lien avec un critère est suffisamment établi. Les détections conditionnelles restent à vérifier.",
+  "findings": [],
   "mappings": [
     {
       "finding_id": "STRUCT-001",
@@ -8,66 +11,132 @@
       "rgaa_topic": "Langue par défaut",
       "wcag_criterion": "3.1.1",
       "wcag_level": "A",
-      "justification": "L’absence apparente de langue sur <html> peut empêcher l’identification de la langue par défaut. Vérifier qu’aucune déclaration applicable n’est présente ailleurs.",
+      "justification": "La langue principale du document n’est pas déclarée sur l’élément html.",
       "mapping_confidence": "high"
     },
     {
       "finding_id": "STRUCT-002",
-      "rgaa_criterion": "1.1.1",
-      "rgaa_topic": "Alternative textuelle d’une image",
+      "rgaa_criterion": "1.1",
+      "rgaa_topic": "Images porteuses d’information",
       "wcag_criterion": "1.1.1",
       "wcag_level": "A",
-      "justification": "Si le logo transmet une information, il doit avoir une alternative textuelle pertinente. S’il est décoratif ou redondant, alt=\"\" peut convenir ; son rôle dans le contexte reste à vérifier.",
-      "mapping_confidence": "high"
-    },
-    {
-      "finding_id": "STRUCT-003",
-      "rgaa_criterion": "9.1",
-      "rgaa_topic": "Hiérarchie des titres",
-      "wcag_criterion": "1.3.1",
-      "wcag_level": "A",
-      "justification": "Un saut de niveau isolé ne démontre pas à lui seul une violation : la structure et les relations doivent être évaluées dans le document complet. RGAA 9.1 et WCAG 1.3.1 sont des correspondances possibles si la hiérarchie reflète mal l’organisation du contenu.",
+      "justification": "L’image dans le lien n’a pas d’alternative textuelle ; son rôle informatif et le nom accessible du lien sont à confirmer.",
       "mapping_confidence": "medium"
     },
     {
       "finding_id": "STRUCT-004",
+      "rgaa_criterion": "5.4",
+      "rgaa_topic": "Tableaux de données",
+      "wcag_criterion": "1.3.1",
+      "wcag_level": "A",
+      "justification": "Les cellules qui servent d’en-têtes de colonnes sont balisées comme cellules de données, sans sémantique d’en-tête programmatique.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "STRUCT-008",
+      "rgaa_criterion": "8.3",
+      "rgaa_topic": "Langue par défaut",
+      "wcag_criterion": "3.1.1",
+      "wcag_level": "A",
+      "justification": "La langue déclarée est l’anglais alors que le contenu fourni est en français.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "STRUCT-009",
       "rgaa_criterion": "11.1",
-      "rgaa_topic": "Libellé de champ de formulaire",
+      "rgaa_topic": "Étiquettes des champs de formulaire",
       "wcag_criterion": "3.3.2",
       "wcag_level": "A",
-      "justification": "Si aucun autre libellé accessible n’est associé au champ, son intitulé doit décrire son objet ; un placeholder seul ne suffit généralement pas comme libellé persistant. Vérifier le DOM et le nom accessible.",
+      "justification": "Les champs cités n’ont pas d’étiquette explicite associée ; le placeholder seul ne constitue pas une étiquette persistante.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "STRUCT-010",
+      "rgaa_criterion": "11.1",
+      "rgaa_topic": "Étiquettes des champs de formulaire",
+      "wcag_criterion": "3.3.2",
+      "wcag_level": "A",
+      "justification": "Le champ téléphone n’a pas d’étiquette explicite associée dans l’extrait.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "STRUCT-011",
+      "rgaa_criterion": "11.1",
+      "rgaa_topic": "Étiquettes des champs de formulaire",
+      "wcag_criterion": "3.3.2",
+      "wcag_level": "A",
+      "justification": "Le champ adresse n’a pas d’étiquette explicite associée dans l’extrait.",
       "mapping_confidence": "high"
     },
     {
       "finding_id": "INTER-001",
       "rgaa_criterion": "7.3",
-      "rgaa_topic": "Compatibilité des scripts avec le clavier",
+      "rgaa_topic": "Éléments d’interface utilisables au clavier",
       "wcag_criterion": "2.1.1",
       "wcag_level": "A",
-      "justification": "L’élément <div> avec onclick n’est pas nativement focalisable ni activable au clavier. Confirmer le comportement effectif ; un bouton natif fournit le clavier et le focus attendus.",
+      "justification": "Le déclencheur est un div avec un gestionnaire de clic ; l’extrait ne montre pas de mécanisme d’activation au clavier.",
       "mapping_confidence": "high"
     },
     {
       "finding_id": "INTER-002",
+      "rgaa_criterion": "7.3",
+      "rgaa_topic": "Éléments d’interface utilisables au clavier",
+      "wcag_criterion": "2.1.1",
+      "wcag_level": "A",
+      "justification": "Les commandes du carrousel sont des div avec gestionnaire de clic et l’extrait ne montre pas leur activation au clavier.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "INTER-003",
+      "rgaa_criterion": null,
+      "rgaa_topic": null,
+      "wcag_criterion": "4.1.3",
+      "wcag_level": "AA",
+      "justification": "Si le résultat de recherche est injecté dynamiquement, son changement peut devoir être exposé comme message d’état ; le JavaScript n’est pas fourni, donc l’échec n’est pas confirmé.",
+      "mapping_confidence": "medium"
+    },
+    {
+      "finding_id": "INTER-004",
+      "rgaa_criterion": "13.8",
+      "rgaa_topic": "Contenus en mouvement ou clignotants",
+      "wcag_criterion": "2.2.2",
+      "wcag_level": "A",
+      "justification": "Le contenu change automatiquement à intervalle régulier et l’extrait ne montre pas de commande utilisable pour arrêter ou mettre en pause le défilement.",
+      "mapping_confidence": "medium"
+    },
+    {
+      "finding_id": "INTER-005",
       "rgaa_criterion": "10.7",
       "rgaa_topic": "Visibilité du focus",
       "wcag_criterion": "2.4.7",
       "wcag_level": "AA",
-      "justification": "Supprimer l’outline sans indicateur de remplacement peut rendre le focus clavier invisible. Vérifier tous les états de focus rendus, y compris les styles hérités ou conditionnels.",
+      "justification": "La règle supprime l’indicateur de focus ; vérifier le rendu complet pour déterminer si un autre indicateur visible le remplace.",
       "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "INTER-006",
+      "rgaa_criterion": "3.1",
+      "rgaa_topic": "Information par la couleur",
+      "wcag_criterion": "1.4.1",
+      "wcag_level": "A",
+      "justification": "L’extrait indique les champs manquants par la seule couleur de bordure. Le contexte complet pourrait toutefois fournir une autre indication.",
+      "mapping_confidence": "medium"
     }
   ],
   "manual_checks": [
-    "STRUCT-001 : examiner la page complète et les éventuelles déclarations de langue ; vérifier que la langue déclarée correspond à la langue principale du contenu.",
-    "STRUCT-002 : déterminer si le logo porte une information ou est redondant avec le texte voisin, puis vérifier l’alternative accessible.",
-    "STRUCT-003 : examiner la hiérarchie de tous les titres et la structure réelle des sections ; un saut de niveau seul n’établit pas l’échec.",
-    "STRUCT-004 : inspecter les associations label/for, aria-label/aria-labelledby et le nom accessible calculé.",
-    "INTER-001 : tester la navigation et l’activation au clavier, ainsi que l’ouverture du panneau et la gestion du focus.",
-    "INTER-002 : parcourir au clavier les champs et boutons concernés et vérifier la visibilité et le contraste de l’indicateur de focus."
+    "STRUCT-002 : déterminer si le logo transmet une information et vérifier le nom accessible du lien.",
+    "STRUCT-003 et STRUCT-007 : examiner la structure et l’imbrication réelles des sections avant de conclure sur la hiérarchie des titres.",
+    "STRUCT-005 : déterminer si chaque image de galerie est informative ou décorative et vérifier l’alternative correspondante.",
+    "STRUCT-006 : vérifier l’identification de l’iframe et la pertinence de son titre dans le contexte de la page.",
+    "INTER-001 et INTER-002 : tester l’accès et l’activation au clavier, ainsi que l’état et le nom accessibles des commandes.",
+    "INTER-003 : examiner le code de recherche et tester l’annonce des résultats par les technologies d’assistance.",
+    "INTER-004 : vérifier si un contrôle accessible de pause/reprise est disponible et si le défilement respecte les conditions du critère.",
+    "INTER-005 : vérifier l’indicateur de focus réellement rendu pour les composants interactifs, y compris son contraste et sa visibilité.",
+    "INTER-006 : vérifier si des messages d’erreur compréhensibles et des états programmatiques complètent le changement de couleur.",
+    "STRUCT-009 à STRUCT-011 : vérifier le balisage complet et les noms accessibles effectifs des champs."
   ],
   "limitations": [
-    "L’analyse statique d’extraits ne confirme pas le DOM complet, les styles calculés, les attributs ou comportements ajoutés par scripts, ni l’expérience avec des technologies d’assistance.",
-    "Les constats dépendent du contexte : rôle informatif ou décoratif du logo, structure globale des titres, libellé accessible du champ et rendu effectif du focus.",
-    "WCAG 2.2 ajoute notamment le critère 2.4.11 sur l’occultation du focus, mais les éléments fournis ne permettent pas d’en évaluer l’application."
+    "L’analyse repose uniquement sur les extraits fournis ; le contexte HTML, CSS et JavaScript complet n’est pas disponible.",
+    "Plusieurs constats décrivent des risques ou des éléments à vérifier ; ils ne suffisent pas seuls à confirmer une non-conformité."
   ]
 }

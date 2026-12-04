@@ -3,22 +3,34 @@ import subprocess
 import tempfile
 
 from pathlib import Path
-from pydantic import BaseModel
 from typing import TypeVar
+
+from pydantic import BaseModel
+
 
 T = TypeVar("T", bound=BaseModel)
 
 
 def make_strict(schema: dict) -> dict:
+    """Adapte le schéma Pydantic au format JSON strict attendu par Codex."""
+
     if isinstance(schema, dict):
+
+        # Supprime les valeurs par défaut et traite récursivement le schéma.
         schema = {
             key: make_strict(value)
             for key, value in schema.items()
+            if key != "default"
         }
 
         if schema.get("type") == "object":
+
             properties = schema.get("properties", {})
+
+            # Interdit les propriétés qui ne sont pas déclarées.
             schema["additionalProperties"] = False
+
+            # Rend toutes les propriétés obligatoires.
             schema["required"] = list(properties.keys())
 
     elif isinstance(schema, list):
@@ -28,6 +40,7 @@ def make_strict(schema: dict) -> dict:
 
 
 def run_codex(prompt: str, output_model: type[T]) -> T:
+    """Envoie un prompt à Codex et valide sa réponse avec Pydantic."""
 
     with tempfile.TemporaryDirectory(prefix="accessibility-") as temp:
 
@@ -35,6 +48,7 @@ def run_codex(prompt: str, output_model: type[T]) -> T:
         schema_file = temp_dir / "schema.json"
         output_file = temp_dir / "answer.json"
 
+        # Génère le schéma JSON à partir du modèle Pydantic.
         schema = make_strict(output_model.model_json_schema())
 
         schema_file.write_text(
@@ -42,6 +56,7 @@ def run_codex(prompt: str, output_model: type[T]) -> T:
             encoding="utf-8",
         )
 
+        # Prépare la commande Codex.
         command = [
             "codex",
             "exec",
@@ -57,6 +72,7 @@ def run_codex(prompt: str, output_model: type[T]) -> T:
 
         print("  -> Exécution Codex...")
 
+        # Lance Codex en lui transmettant le prompt.
         process = subprocess.run(
             command,
             input=prompt,
@@ -77,6 +93,7 @@ def run_codex(prompt: str, output_model: type[T]) -> T:
             )
 
         try:
+            # Vérifie que le JSON respecte le modèle Pydantic.
             return output_model.model_validate_json(
                 output_file.read_text(encoding="utf-8")
             )
