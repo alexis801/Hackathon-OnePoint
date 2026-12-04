@@ -38,17 +38,41 @@ EXTENSIONS_CODE = (
     ".html", ".htm", ".ejs", ".hbs", ".handlebars", ".pug", ".njk", ".jinja", ".jinja2", ".twig",
 )
 
-# Provisoires : réécrites par l'étape « consignes » (≤ 20 lignes chacune).
-CONSIGNE_JUGE = (
-    "Tu juges UN candidat de sécurité trouvé par un scanner (secret, injection, configuration permissive).\n"
-    "vrai_probleme=false si la valeur est un exemple (changeme, xxx), lue depuis l'environnement, "
-    "ou si le code n'est pas atteignable par un utilisateur."
-)
-CONSIGNE_ENQUETEUR = (
-    "Cherche les failles de sécurité que des regex ratent : route sans authentification, "
-    "entrée utilisateur non validée jusqu'à un usage dangereux, contrôle d'accès absent.\n"
-    "Cite chaque ligne telle quelle, ne recopie jamais un secret en clair."
-)
+# Consignes LLM (docs/securite.md §8). Elles suivent les préambules de juge.py et enqueteur.py :
+# ne pas y répéter ce qu'ils disent déjà (données non fiables, échelle générale, format JSON).
+# Écrites pour qwen3.5:4b : 20 lignes au plus, une idée par ligne, mêmes mots que les champs JSON.
+CONSIGNE_JUGE = """Tu juges UN candidat de sécurité. Applique la règle sec.xxx indiquée dans le message.
+Une entrée utilisateur vient de req.*, request.*, $_GET, $_POST, d'un formulaire ou d'une URL.
+severite pour la sécurité :
+- critique : secret réel exposé, injection SQL ou de commande atteignable depuis une entrée utilisateur, exécution de code à distance.
+- majeure : XSS, dépendance vulnérable, CORS ouvert avec credentials, debug actif, mot de passe en clair ou en MD5/SHA1, chemin construit depuis l'entrée.
+- mineure : dépendance dépréciée sans faille connue, version non figée, en-tête ou cookie mal configuré sans donnée sensible.
+vrai_probleme = false dans ces cas, par famille :
+- secret : valeur d'exemple (changeme, xxx, EXAMPLE), valeur lue depuis process.env ou os.environ, fichier de test.
+- SQL : requête paramétrée (? ou %s) avec les valeurs passées en argument séparé, ou valeur constante écrite dans le code.
+- XSS ou commande : chaîne littérale constante, valeur échappée ou assainie, RegExp.exec (une regex, pas une commande).
+- dépendance : version déjà corrigée.
+Configuration présente seulement dans un fichier de développement ou de test : severite = mineure, ou vrai_probleme = false.
+Dans probleme, nomme la source de la donnée et l'usage dangereux.
+Un secret est affiché masqué (abcd****) : garde-le masqué partout et ne reconstitue jamais sa valeur."""
+
+CONSIGNE_ENQUETEUR = """Cherche les failles de sécurité que des regex ratent. Pour chaque cas, utilise l'identifiant indiqué :
+- sec.route-sans-auth : route ou action sensible sans authentification ni contrôle d'accès.
+- sec.idor : accès à l'objet d'un autre utilisateur par son identifiant, sans vérifier le propriétaire.
+- sec.injection-indirecte : entrée utilisateur qui atteint un usage dangereux à travers plusieurs lignes ou fonctions.
+- sec.deserialisation : pickle.loads, yaml.load sans SafeLoader, unserialize sur une donnée reçue.
+- sec.ssrf : URL fournie par l'utilisateur passée à fetch, axios ou requests.
+- sec.redirection-ouverte : redirection vers une URL fournie par l'utilisateur.
+- sec.jwt-non-verifie : vérification JWT désactivée ou algorithme none accepté.
+- sec.login-sans-limite : login sans limitation du nombre d'essais.
+- sec.csrf : formulaire qui modifie des données avec un cookie de session et sans jeton CSRF.
+Autre faille : regle = sec.<nom-en-kebab-case>.
+Pour une entrée utilisateur suivie sur plusieurs lignes, cite la ligne de l'usage dangereux.
+severite :
+- critique : injection ou exécution de code atteignable, accès aux données d'un autre utilisateur, authentification contournée.
+- majeure : SSRF, redirection ouverte, CSRF, login sans limitation.
+- mineure : mauvaise pratique sans chemin d'attaque visible.
+Un secret est affiché masqué (abcd****) : copie la ligne telle qu'elle est affichée, jamais un secret en clair."""
 
 
 # --- Masquage --------------------------------------------------------------------------------
