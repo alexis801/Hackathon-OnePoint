@@ -87,10 +87,10 @@ def _en_ligne(texte: str) -> str:
         if m.startswith("`") and m.endswith("`") and len(m) > 1:
             sortie.append(f"<code>{html.escape(m[1:-1])}</code>")
             continue
-        t = html.escape(m, quote=False)
+        t = html.escape(m)
         t = re.sub(r"&lt;sub&gt;(.*?)&lt;/sub&gt;", r"<sub>\1</sub>", t)
         t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
-        t = re.sub(r"\[([^\]]+)\]\((#[^)\s]*)\)", r'<a href="\2">\1</a>', t)
+        t = re.sub(r"\[([^\]]+)\]\((#[\w\-]+)\)", r'<a href="\2">\1</a>', t)
         t = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r"\1", t)  # liens externes : texte seul
         sortie.append(t)
     return "".join(sortie)
@@ -216,7 +216,7 @@ def exporter(dossier: Path, chrome: str) -> Path:
         fichier = Path(tmp) / "rapport.html"
         fichier.write_text(page, encoding="utf-8")
         subprocess.run(
-            [chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer", "--no-sandbox",
+            [chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer", "--disable-javascript",
              f"--print-to-pdf={sortie}", fichier.as_uri()],
             check=True, capture_output=True, timeout=120,
         )
