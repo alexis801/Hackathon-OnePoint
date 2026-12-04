@@ -23,15 +23,20 @@ SECRET = FIXTURES / "sec-secret-en-dur"
 SQL = FIXTURES / "sec-sql-concat"
 XSS = FIXTURES / "sec-xss"
 EXEC = FIXTURES / "sec-exec-commande"
+HASH = FIXTURES / "sec-hash-faible"
+VULN = FIXTURES / "sec-dependance-vulnerable"
+ABANDON = FIXTURES / "sec-dependance-abandonnee"
+NON_FIGEE = FIXTURES / "sec-version-non-figee"
 
 
 @pytest.fixture(autouse=True)
-def sans_gitleaks(monkeypatch):
-    """Résultats reproductibles : gitleaks est considéré absent, sauf dans les tests qui le simulent."""
+def sans_outils_externes(monkeypatch):
+    """Résultats reproductibles et aucun réseau : gitleaks et npm sont considérés absents,
+    sauf dans les tests qui les simulent."""
     vrai_which = shutil.which
 
     def which(nom, *args, **kwargs):
-        return None if nom == "gitleaks" else vrai_which(nom, *args, **kwargs)
+        return None if nom in ("gitleaks", "npm") else vrai_which(nom, *args, **kwargs)
 
     monkeypatch.setattr(securite.shutil, "which", which)
 
@@ -260,6 +265,10 @@ def test_chaque_regle_apparait_dans_verifications():
     assert "cookies sans HttpOnly ou Secure" in texte
     assert "conteneurs en root ou privilégiés" in texte
     assert "mode debug actif" in texte
+    assert "mots de passe hachés en MD5/SHA1 ou comparés en clair" in texte
+    assert "dépendances aux versions vulnérables connues" in texte
+    assert "dépendances dépréciées ou abandonnées" in texte
+    assert "versions de dépendances non figées" in texte
     assert len(res.verifications) >= len(securite.REGLES)
 
 
@@ -302,7 +311,8 @@ def test_fichier_illisible_va_dans_limites(monkeypatch):
 
 def test_duree_inferieure_a_5_secondes():
     debut = time.monotonic()
-    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN, SECRET, SQL, XSS, EXEC, CHEMIN, CORS, COOKIE, DOCKER, DEBUG):
+    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN, SECRET, SQL, XSS, EXEC, CHEMIN, CORS, COOKIE, DOCKER, DEBUG,
+                   HASH, VULN, ABANDON, NON_FIGEE):
         scanner(chemin)
     assert time.monotonic() - debut < 5
 
@@ -347,7 +357,8 @@ def test_regles_documentees():
     assert {
         "sec.fichier-sensible", "sec.env-hors-gitignore", "sec.secret-en-dur", "sec.sql-concat",
         "sec.xss", "sec.exec-commande", "sec.chemin-entree", "sec.cors-ouvert", "sec.cookie-sans-httponly",
-        "sec.docker-root", "sec.debug-actif",
+        "sec.docker-root", "sec.debug-actif", "sec.hash-faible", "sec.dependance-vulnerable",
+        "sec.dependance-abandonnee", "sec.version-non-figee",
     } <= ids
     doc = (RACINE / "docs" / "securite.md").read_text(encoding="utf-8")
     changelog = (RACINE / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -532,7 +543,7 @@ def _faux_gitleaks(monkeypatch, rapport=None, code=1, exception=None):
         Path(cmd[cmd.index("--report-path") + 1]).write_text(json_module.dumps(rapport or []))
         return subprocess.CompletedProcess(cmd, code, "", "")
 
-    monkeypatch.setattr(securite.shutil, "which", lambda nom, *a, **k: "/usr/bin/gitleaks")
+    monkeypatch.setattr(securite.shutil, "which", lambda nom, *a, **k: "/usr/bin/gitleaks" if nom == "gitleaks" else None)
     monkeypatch.setattr(securite.subprocess, "run", faux_run)
     return appels
 
@@ -1216,3 +1227,274 @@ def test_regles_config_fichier_illisible(monkeypatch):
     monkeypatch.setattr(inv, "lire", lambda f: "")
     res = securite.trouver_candidats(inv)
     assert any("Dockerfile" in l and "illisible" in l for l in res.limites)
+
+
+# --- sec.hash-faible -------------------------------------------------------------------------------
+
+ATTENDUS_HASH = {
+    ("auth.js", 4): "OWASP A02, CWE-328 / CWE-916",  # createHash("md5") sur req.body.password
+    ("auth.js", 10): "OWASP A02, CWE-256",  # user.password === req.body.password
+    ("auth.py", 6): "OWASP A02, CWE-328 / CWE-916",  # hashlib.sha1 sur pwd
+    ("auth.py", 10): "OWASP A02, CWE-256",  # row["password"] == request.form["password"]
+    ("login.php", 3): "OWASP A02, CWE-328 / CWE-916",  # md5($mot_de_passe)
+    ("login.php", 4): "OWASP A02, CWE-256",
+    ("Hash.java", 5): "OWASP A02, CWE-328 / CWE-916",  # MessageDigest.getInstance("SHA-1")
+}
+
+
+def test_hash_faible_positifs_et_cas_sains():
+    res = scanner(HASH)
+    trouves_hash = {(c.fichier, c.ligne): c for c in res.candidats if c.regle == "sec.hash-faible"}
+    assert {k: c.reference for k, c in trouves_hash.items()} == ATTENDUS_HASH  # rien sous sain/
+    for c in trouves_hash.values():
+        assert c.severite_proposee == "majeure" and c.certain is False
+        assert c.extrait and c.indice and c.correction_proposee
+
+
+def test_hash_faible_indices():
+    trouves_hash = {(c.fichier, c.ligne): c.indice for c in scanner(HASH).candidats if c.regle == "sec.hash-faible"}
+    assert "md5" in trouves_hash[("auth.js", 4)] and "password" in trouves_hash[("auth.js", 4)]
+    assert "en clair" in trouves_hash[("auth.js", 10)]
+    assert "sha1" in trouves_hash[("auth.py", 6)].lower()
+
+
+@pytest.mark.parametrize("fichier, contenu, attendu", [
+    ("a.py", "h = hashlib.md5(password.encode())\n", {("a.py", 1)}),
+    ("a.py", "h = hashlib.new('sha1', mdp.encode())\n", {("a.py", 1)}),
+    ("a.py", "h = hashlib.md5(password.encode(), usedforsecurity=False)\n", set()),
+    ("a.py", "h = hashlib.sha256(password.encode())\n", set()),
+    ("a.py", "# hashlib.md5(password)\n", set()),
+    ("a.py", 'print("hashlib.md5(password)")\n', set()),
+    ("a.js", "const h = CryptoJS.MD5(motDePasse + sel);\n// mot_de_passe\n", {("a.js", 1)}),
+    ("a.js", "const h = crypto.createHash('sha1').update(data);\n", set()),
+    ("a.js", "if (user.password == password) ok();\n", {("a.js", 1)}),
+    ("a.js", "if (user.passwordHash === hash(password)) ok();\n", set()),
+    ("a.js", "if (password.length === 0) return;\n", set()),
+    ("a.js", "if (typeof password === 'string') ok();\n", set()),
+    ("a.py", "if pwd == request.form.get('pwd'):\n", {("a.py", 1)}),
+    ("a.py", "if form.password.data != form.confirm_password.data:\n", set()),
+    ("a.php", "<?php if ($row['pwd'] === $_POST['pwd']) {}\n", {("a.php", 1)}),
+    ("A.java", 'MessageDigest.getInstance("MD5"); // sel du password\n', {("A.java", 1)}),
+])
+def test_hash_faible_cas(tmp_path, fichier, contenu, attendu):
+    assert set(_un(tmp_path, fichier, contenu, "sec.hash-faible")) == attendu
+
+
+def test_hash_faible_proximite(tmp_path):
+    # md5 à 3 lignes du mot de passe : signalé ; à 5 lignes : écarté.
+    contenu = "password = lire()\n" + "x()\n" * 2 + "h = hashlib.md5(x)\n" + "y()\n" * 4 + "h2 = hashlib.md5(y)\n"
+    assert set(_un(tmp_path, "a.py", contenu, "sec.hash-faible")) == {("a.py", 4)}
+
+
+# --- Dépendances : versions vulnérables, paquets abandonnés, versions non figées -------------------
+
+ATTENDUS_DEPENDANCES = {
+    "sec.dependance-vulnerable": (VULN, "majeure", False, {
+        ("package.json", 5),  # express ^4.16.0 < 4.17.3
+        ("package.json", 7),  # minimist ~1.2.5 < 1.2.6
+        ("package.json", 13),  # jquery 3.4.1 (devDependencies) < 3.5.0
+        ("requirements.txt", 2),  # requests==2.25.0 < 2.31.0
+        ("requirements.txt", 3),  # PyYAML==5.3.1 < 5.4 (nom normalisé)
+        ("front/package.json", 5),  # lodash ^4.17.15 < 4.17.21 (npm absent : table)
+    }),
+    "sec.dependance-abandonnee": (ABANDON, "mineure", True, {
+        ("package.json", 4),  # request
+        ("package.json", 6),  # node-uuid
+        ("package.json", 10),  # tslint
+        ("requirements.txt", 1),  # pycrypto
+    }),
+    "sec.version-non-figee": (NON_FIGEE, "mineure", True, {
+        ("package.json", 4),  # "*"
+        ("package.json", 5),  # "latest"
+        ("package.json", 6),  # "x"
+        ("package.json", 7),  # ""
+        ("requirements.txt", 3),  # flask
+        ("requirements.txt", 6),  # celery[redis] ; marqueur d'environnement
+        ("requirements-dev.txt", 1),  # pytest
+    }),
+}
+REFERENCES_DEPENDANCES = {
+    "sec.dependance-vulnerable": "OWASP A06",
+    "sec.dependance-abandonnee": "OWASP A06",
+    "sec.version-non-figee": "OWASP A06 / A08",
+}
+
+
+@pytest.mark.parametrize("regle", ATTENDUS_DEPENDANCES)
+def test_dependances_positifs_et_cas_sains(regle):
+    chemin, severite, certain, attendus = ATTENDUS_DEPENDANCES[regle]
+    candidats = [c for c in scanner(chemin).candidats if c.regle == regle]
+    assert {(c.fichier, c.ligne) for c in candidats} == attendus
+    for c in candidats:
+        assert c.severite_proposee == severite and c.certain is certain
+        assert c.reference.startswith(REFERENCES_DEPENDANCES[regle])
+        assert c.extrait and c.indice and c.correction_proposee
+
+
+def test_dependance_vulnerable_indices_et_limites():
+    res = scanner(VULN)
+    indices = {(c.fichier, c.ligne): c.indice for c in res.candidats if c.regle == "sec.dependance-vulnerable"}
+    assert "4.16.0" in indices[("package.json", 5)] and "4.17.3" in indices[("package.json", 5)]
+    assert "CVE-2022-24999" in indices[("package.json", 5)]
+    assert any("outil-interne" in l and "illisible" in l for l in res.limites)
+    assert any("npm audit absent ou sans package-lock.json" in l for l in res.limites)
+
+
+def test_dependances_ignorent_le_champ_version_du_projet(tmp_path):
+    (tmp_path / "package.json").write_text('{"name": "x", "version": "", "dependencies": {}}')
+    res = scanner(tmp_path)
+    assert not [c for c in res.candidats if c.regle.startswith(("sec.dependance", "sec.version"))]
+
+
+def test_dependances_package_json_invalide(tmp_path):
+    (tmp_path / "package.json").write_text('{"dependencies": {"request": "1.0.0",}')
+    res = scanner(tmp_path)
+    assert any("package.json" in l and "JSON invalide" in l for l in res.limites)
+    assert not [c for c in res.candidats if c.regle.startswith(("sec.dependance", "sec.version"))]
+
+
+@pytest.mark.parametrize("plage, minimale", [
+    ("^4.16.0", (4, 16, 0)),
+    ("~1.2.5", (1, 2, 5)),
+    (">=0.21.1", (0, 21, 1)),
+    ("=2.0.0", (2, 0, 0)),
+    ("4.17.21", (4, 17, 21)),
+    ("v1.2.3", (1, 2, 3)),
+    ("4", (4, 0, 0)),
+    ("4.x", (4, 0, 0)),
+    ("^4.17", (4, 17, 0)),
+    (">=1.2.3 <2.0.0", (1, 2, 3)),
+    ("1.2.3 - 2.0.0", (1, 2, 3)),
+    ("^1.0.0 || ^2.0.0", (1, 0, 0)),
+    ("3.0.0-beta.2", (3, 0, 0)),
+    ("<2.0.0", None),
+    ("github:exemple/outil", None),
+    ("file:../lib", None),
+    ("npm:autre@1.0.0", None),
+    ("*", None),
+    ("latest", None),
+])
+def test_version_minimale(plage, minimale):
+    assert securite._version_minimale(plage) == minimale
+
+
+@pytest.mark.parametrize("a, b, inferieure", [
+    ((4, 16, 0), (4, 17, 3), True),
+    ((4, 17, 3), (4, 17, 3), False),
+    ((4, 17, 10), (4, 17, 3), False),  # comparaison numérique, pas lexicale
+    ((0, 9, 9), (1, 0, 0), True),
+])
+def test_comparaison_de_versions(a, b, inferieure):
+    assert (a < b) is inferieure
+
+
+def test_table_des_versions_vulnerables_bien_formee():
+    for (ecosysteme, nom), (corrigee, _indice) in securite._VERSIONS_VULNERABLES.items():
+        assert ecosysteme in ("npm", "pypi") and nom == nom.lower()
+        assert isinstance(corrigee, tuple) and len(corrigee) == 3
+    assert securite._VERSIONS_VULNERABLES[("npm", "express")][0] == (4, 17, 3)
+    assert securite._VERSIONS_VULNERABLES[("npm", "lodash")][0] == (4, 17, 21)
+
+
+# --- npm audit (simulé : jamais lancé pour de vrai, aucun réseau) ----------------------------------
+
+RAPPORT_NPM = {
+    "auditReportVersion": 2,
+    "vulnerabilities": {
+        "lodash": {
+            "name": "lodash", "severity": "high", "isDirect": True, "range": "<4.17.21",
+            "via": [{"source": 1, "name": "lodash", "title": "Command Injection in lodash",
+                     "url": "https://github.com/advisories/GHSA-35jh-r3h4-6jhm", "severity": "high",
+                     "range": "<4.17.21"}],
+        },
+        "qs": {
+            "name": "qs", "severity": "moderate", "isDirect": False, "range": "<6.10.3",
+            "via": [{"source": 2, "name": "qs", "title": "qs vulnerable to Prototype Pollution",
+                     "url": "https://github.com/advisories/GHSA-hrpp-h998-j3pp", "severity": "moderate"}],
+        },
+        "body-parser": {"name": "body-parser", "severity": "low", "isDirect": False, "via": ["qs"]},
+    },
+}
+
+
+def _faux_npm(monkeypatch, sortie=None, code=1, exception=None):
+    """Fait croire que npm est installé ; renvoie les appels à subprocess.run, avec les fichiers vus dans cwd."""
+    appels = []
+
+    def faux_run(cmd, **kwargs):
+        cwd = Path(kwargs.get("cwd") or ".")
+        appels.append((cmd, kwargs, sorted(p.name for p in cwd.iterdir())))
+        if exception is not None:
+            raise exception
+        return subprocess.CompletedProcess(cmd, code, json_module.dumps(sortie) if sortie is not None else "", "")
+
+    monkeypatch.setattr(securite.shutil, "which", lambda nom, *a, **k: "/usr/bin/npm" if nom == "npm" else None)
+    monkeypatch.setattr(securite.subprocess, "run", faux_run)
+    return appels
+
+
+def vulnerables(res: ResultatScan) -> dict[tuple[str, int | None], object]:
+    return {(c.fichier, c.ligne): c for c in res.candidats if c.regle == "sec.dependance-vulnerable"}
+
+
+def test_npm_audit_commande_et_conversion(monkeypatch):
+    appels = _faux_npm(monkeypatch, sortie=RAPPORT_NPM)
+    res = scanner(VULN)
+
+    assert len(appels) == 1  # seulement front/, le seul package.json avec un package-lock.json
+    cmd, kwargs, fichiers_copies = appels[0]
+    assert cmd == ["/usr/bin/npm", "audit", "--json", "--package-lock-only", "--ignore-scripts"]
+    assert not kwargs.get("shell") and 0 < kwargs["timeout"] <= securite.DELAI_NPM
+    assert fichiers_copies == ["package-lock.json", "package.json"]  # pas le .npmrc du dépôt audité
+    assert str(VULN) not in str(kwargs["cwd"])
+
+    trouves_vuln = vulnerables(res)
+    lodash = trouves_vuln[("front/package.json", 5)]
+    assert "npm audit" in lodash.indice and "GHSA-35jh-r3h4-6jhm" in lodash.indice
+    assert lodash.severite_proposee == "majeure" and lodash.certain is False
+    qs = trouves_vuln[("front/package-lock.json", None)]
+    assert qs.severite_proposee == "mineure" and "indirecte" in qs.indice
+    assert not [k for k in trouves_vuln if k[0].startswith("front/") and k not in
+                {("front/package.json", 5), ("front/package-lock.json", None)}]
+    assert ("package.json", 5) in trouves_vuln  # racine sans package-lock.json : table
+    assert not any("npm audit" in l and "front" in l for l in res.limites)
+    assert any("npm audit" in v for v in res.verifications if v.startswith("dépendances aux versions"))
+
+
+@pytest.mark.parametrize("exception, code, sortie", [
+    (subprocess.TimeoutExpired("npm", 3), 1, None),
+    (OSError("introuvable"), 1, None),
+    (None, 1, {"error": {"code": "ENOTFOUND", "summary": "réseau indisponible"}}),
+    (None, 1, None),  # sortie vide
+    (None, 0, {"format": "inconnu"}),
+])
+def test_npm_audit_en_erreur_repli_sur_la_table(monkeypatch, exception, code, sortie):
+    _faux_npm(monkeypatch, sortie=sortie, code=code, exception=exception)
+    res = scanner(VULN)
+    assert set(vulnerables(res)) == ATTENDUS_DEPENDANCES["sec.dependance-vulnerable"][3]
+    assert any("npm audit" in l and "repli" in l for l in res.limites)
+
+
+def test_npm_audit_jamais_sans_package_lock(monkeypatch):
+    appels = _faux_npm(monkeypatch, sortie=RAPPORT_NPM)
+    scanner(ABANDON)
+    scanner(NON_FIGEE)
+    assert appels == []
+
+
+def test_npm_audit_saute_si_le_budget_est_epuise(monkeypatch):
+    appels = _faux_npm(monkeypatch, sortie=RAPPORT_NPM)
+    monkeypatch.setattr(securite, "BUDGET_SCAN", 0.0)
+    res = scanner(VULN)
+    assert appels == []
+    assert any("npm audit" in l and "temps" in l for l in res.limites)
+    assert ("front/package.json", 5) in vulnerables(res)  # repli sur la table
+
+
+def test_aucune_commande_install(monkeypatch):
+    appels = _faux_npm(monkeypatch, sortie=RAPPORT_NPM)
+    for chemin in (VULN, ABANDON, NON_FIGEE, SENSIBLE, SECRET):
+        scanner(chemin)
+    for cmd, _kwargs, _fichiers in appels:
+        assert "install" not in cmd and "ci" not in cmd
+        assert cmd[1] == "audit"

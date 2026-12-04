@@ -1,0 +1,12 @@
+{
+  "name": "sec-version-non-figee",
+  "dependencies": {
+    "left": "*",
+    "right": "latest",
+    "up": "x",
+    "down": "",
+    "figee": "1.2.3",
+    "plage": "^2.0.0",
+    "majeure": "1.x"
+  }
+}
