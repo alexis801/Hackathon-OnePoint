@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "agent": "structure",
+  "project": "nom-du-projet",
+  "summary": "Résumé de l'analyse effectuée.",
+  "findings": [
+    {
+      "id": "STRUCT-001",
+      "category": "structure",
+      "title": "Image sans alternative textuelle",
+      "severity": "high",
+      "file": "src/components/Header.tsx",
+      "line": 24,
+      "code_evidence": "<img src=\"logo.png\" />",
+      "explanation": "L'image ne possède pas d'attribut alt.",
+      "recommendation": "Ajouter un attribut alt adapté à la fonction de l'image.",
+      "confidence": "high",
+      "verification": "automated"
+    }
+  ],
+  "mappings": [],
+  "manual_checks": [
+    "Vérifier que le texte alternatif décrit correctement l'image."
+  ],
+  "limitations": []
+}
