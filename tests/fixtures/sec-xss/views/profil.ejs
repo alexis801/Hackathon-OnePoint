@@ -1,0 +1,7 @@
+<%- include('partials/entete') %>
+<%- include partials/menu %>
+<h1>Profil de <%= utilisateur.nom %></h1>
+<div class="bio"><%- utilisateur.bio %></div>
+<%- '<hr>' %>
+<p><%= utilisateur.ville %></p>
+<%- include("partials/pied", { annee: 2026 }) %>

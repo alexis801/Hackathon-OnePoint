@@ -21,6 +21,8 @@ ENV_POSITIF = FIXTURES / "sec-env-hors-gitignore" / "positif"
 ENV_SAIN = FIXTURES / "sec-env-hors-gitignore" / "sain"
 SECRET = FIXTURES / "sec-secret-en-dur"
 SQL = FIXTURES / "sec-sql-concat"
+XSS = FIXTURES / "sec-xss"
+EXEC = FIXTURES / "sec-exec-commande"
 
 
 @pytest.fixture(autouse=True)
@@ -56,6 +58,79 @@ def test_interface_du_module():
         assert c.axe == "securite"
         assert c.source == "scanner:securite"
         assert c.regle.startswith("sec.")
+
+
+# --- Consignes LLM (docs/securite.md §8) ------------------------------------------------
+
+CONSIGNES = {"CONSIGNE_JUGE": securite.CONSIGNE_JUGE, "CONSIGNE_ENQUETEUR": securite.CONSIGNE_ENQUETEUR}
+SEVERITES = ("critique", "majeure", "mineure")
+
+
+def champs_cites(consigne: str) -> set[str]:
+    """Noms de champs JSON cités : identifiants snake_case (`vrai_probleme`) et mots suivis de ` = `."""
+    snake = re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", consigne)
+    affectes = re.findall(r"\b([a-z_]+)\s*=(?!=)", consigne)
+    return set(snake) | set(affectes)
+
+
+@pytest.mark.parametrize("nom", CONSIGNES)
+def test_consigne_courte(nom):
+    consigne = CONSIGNES[nom]
+    assert consigne.strip()
+    assert len(consigne.splitlines()) <= 20, f"{nom} : {len(consigne.splitlines())} lignes"
+
+
+@pytest.mark.parametrize("nom", CONSIGNES)
+def test_consigne_sans_motif_de_secret(nom):
+    from auditeur.masquage import masquer
+
+    assert masquer(CONSIGNES[nom]) == CONSIGNES[nom]
+
+
+@pytest.mark.parametrize("nom", CONSIGNES)
+def test_consigne_ne_repete_pas_le_preambule(nom):
+    from auditeur import enqueteur, juge
+
+    preambules = juge.PREAMBULE + "\n" + enqueteur.PREAMBULE.format(prefixe="sec")
+    for ligne in preambules.splitlines():
+        if ligne.strip():
+            assert ligne.strip() not in CONSIGNES[nom]
+
+
+def test_consigne_juge_cite_les_champs_du_verdict():
+    from auditeur.contrat import Verdict
+
+    consigne = securite.CONSIGNE_JUGE
+    assert "vrai_probleme" in consigne
+    for severite in SEVERITES:
+        assert re.search(rf"^- {severite} :", consigne, re.M), severite
+    cites = champs_cites(consigne)
+    assert {"vrai_probleme", "severite"} <= cites
+    assert cites <= set(Verdict.model_fields), cites - set(Verdict.model_fields)
+
+
+def test_consigne_juge_se_construit():
+    from auditeur import juge
+
+    complete = juge.consigne_juge(securite.CONSIGNE_JUGE)
+    assert complete.startswith(juge.PREAMBULE)
+    assert complete.endswith(securite.CONSIGNE_JUGE.strip())
+
+
+def test_consigne_enqueteur_cite_le_prefixe_et_les_champs():
+    from auditeur.contrat import ConstatEnqueteur
+
+    consigne = securite.CONSIGNE_ENQUETEUR
+    assert "sec." in consigne
+    for severite in SEVERITES:
+        assert re.search(rf"^- {severite} :", consigne, re.M), severite
+    cites = champs_cites(consigne)
+    assert cites <= set(ConstatEnqueteur.model_fields), cites - set(ConstatEnqueteur.model_fields)
+    # Chaque identifiant proposé est préfixé par sec. et en kebab-case.
+    identifiants = re.findall(r"^- (sec\.\S+) :", consigne, re.M)
+    assert identifiants
+    for regle in identifiants:
+        assert re.fullmatch(r"sec\.[a-z0-9]+(?:-[a-z0-9]+)*", regle), regle
 
 
 def test_deterministe():
@@ -178,6 +253,8 @@ def test_chaque_regle_apparait_dans_verifications():
     assert "fichiers sensibles commités" in texte
     assert ".env couvert par le .gitignore" in texte
     assert "requêtes SQL construites par concaténation ou interpolation" in texte
+    assert "rendu HTML non échappé d'une valeur dynamique" in texte
+    assert "exécution de commande ou de code avec une valeur dynamique" in texte
     assert len(res.verifications) >= len(securite.REGLES)
 
 
@@ -220,7 +297,7 @@ def test_fichier_illisible_va_dans_limites(monkeypatch):
 
 def test_duree_inferieure_a_5_secondes():
     debut = time.monotonic()
-    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN, SECRET, SQL):
+    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN, SECRET, SQL, XSS, EXEC):
         scanner(chemin)
     assert time.monotonic() - debut < 5
 
@@ -262,7 +339,10 @@ def identifiants_regles() -> set[str]:
 
 def test_regles_documentees():
     ids = identifiants_regles()
-    assert {"sec.fichier-sensible", "sec.env-hors-gitignore", "sec.secret-en-dur", "sec.sql-concat"} <= ids
+    assert {
+        "sec.fichier-sensible", "sec.env-hors-gitignore", "sec.secret-en-dur", "sec.sql-concat",
+        "sec.xss", "sec.exec-commande",
+    } <= ids
     doc = (RACINE / "docs" / "securite.md").read_text(encoding="utf-8")
     changelog = (RACINE / "CHANGELOG.md").read_text(encoding="utf-8")
     manquants_doc = sorted(i for i in ids if i not in doc)
@@ -661,3 +741,311 @@ def test_source_proche_rayon():
 def test_sql_concat_verification_sans_fichier(tmp_path):
     res = scanner(tmp_path)
     assert "requêtes SQL construites par concaténation ou interpolation : 0 fichiers examinés" in res.verifications
+
+
+# --- sec.xss -------------------------------------------------------------------------------------
+
+# (fichier, ligne) des positifs de la fixture commitée : sévérité toujours « majeure ».
+XSS_FIXTURE = {
+    ("public/app.js", 5),  # innerHTML = "…" + terme + "…"
+    ("public/app.js", 10),  # innerHTML += `…${terme}…`
+    ("public/app.js", 11),  # outerHTML = construireCarte(terme)
+    ("public/app.js", 12),  # document.write("…" + terme)
+    ("public/app.js", 14),  # insertAdjacentHTML("beforeend", "…" + terme)
+    ("public/app.js", 20),  # innerHTML = template literal sur plusieurs lignes avec ${terme}
+    ("views/profil.ejs", 4),  # <%- utilisateur.bio %>
+    ("templates/page.html", 4),  # {{ article.contenu|safe }}
+    ("templates/page.html", 5),  # {{ article.resume | striptags | safe }}
+    ("templates/commentaire.hbs", 1),  # {{{ commentaire.texte }}}
+    ("src/Comp.jsx", 6),  # dangerouslySetInnerHTML={{ __html: profil.bio }}
+    ("src/Comp.vue", 3),  # v-html="message.contenu"
+    ("recherche.php", 3),  # echo … $_GET['q']
+    ("recherche.php", 6),  # <?= $_POST['nom'] ?>
+}
+
+
+def xss(res: ResultatScan) -> dict[tuple[str, int], object]:
+    return {(c.fichier, c.ligne): c for c in res.candidats if c.regle == "sec.xss"}
+
+
+def test_xss_positifs_et_cas_sains():
+    """Ensemble exact : chaque positif est trouvé, aucun cas sain de la fixture n'est signalé."""
+    trouves = xss(scanner(XSS))
+    assert set(trouves) == XSS_FIXTURE
+    for cle, c in trouves.items():
+        assert c.severite_proposee == "majeure", cle
+        assert c.certain is False
+        assert c.reference == "OWASP A03, CWE-79"
+        assert c.titre == "Rendu HTML non échappé d'une valeur dynamique"
+        assert c.correction_proposee
+
+
+def test_xss_indices():
+    trouves = xss(scanner(XSS))
+    assert "innerHTML" in trouves[("public/app.js", 5)].indice
+    assert "URLSearchParams" in trouves[("public/app.js", 5)].indice  # source navigateur proche
+    assert "outerHTML" in trouves[("public/app.js", 11)].indice
+    assert "document.write" in trouves[("public/app.js", 12)].indice
+    assert "insertAdjacentHTML" in trouves[("public/app.js", 14)].indice
+    assert "<%-" in trouves[("views/profil.ejs", 4)].indice
+    assert "|safe" in trouves[("templates/page.html", 4)].indice
+    assert "{{{ }}}" in trouves[("templates/commentaire.hbs", 1)].indice
+    assert "dangerouslySetInnerHTML" in trouves[("src/Comp.jsx", 6)].indice
+    assert "v-html" in trouves[("src/Comp.vue", 3)].indice
+    assert "$_GET['q']" in trouves[("recherche.php", 3)].indice
+    assert "<%=" in trouves[("views/profil.ejs", 4)].correction_proposee
+    assert "textContent" in trouves[("public/app.js", 5)].correction_proposee
+
+
+@pytest.mark.parametrize("fichier, ligne", [
+    ("a.js", "el.innerHTML = html;"),
+    ("a.js", "el.innerHTML = ok ? html : '';"),
+    ("a.js", "el.innerHTML += '<li>' + x + '</li>';"),
+    ("a.ts", "el.outerHTML = `<p>${x}</p>`;"),
+    ("a.js", "document.writeln(x);"),
+    ("a.js", "el.insertAdjacentHTML('afterbegin', x);"),
+    ("a.jsx", "<div dangerouslySetInnerHTML={{__html: x}} />"),
+    ("a.vue", "<div v-html='x'></div>"),
+    ("a.ejs", "<%- x -%>"),
+    ("a.jinja", "{{ x|safe }}"),
+    ("a.njk", "{{ x | safe }}"),
+    ("a.twig", "{{ x|e|safe }}"),
+    ("a.hbs", "{{{x}}}"),
+    ("a.html", "<div>{{{ x }}}</div>"),
+    ("a.php", "print $_REQUEST['x'];"),
+])
+def test_xss_syntaxes(tmp_path, fichier, ligne):
+    (tmp_path / fichier).write_text("<!-- fixture -->\n" + ligne + "\n")
+    trouves = xss(scanner(tmp_path))
+    assert set(trouves) == {(fichier, 2)}
+    assert trouves[(fichier, 2)].severite_proposee == "majeure"
+
+
+@pytest.mark.parametrize("fichier, ligne", [
+    ("a.js", 'el.innerHTML = "";'),
+    ("a.js", "el.innerHTML = '<b>ok</b>';"),
+    ("a.js", "el.innerHTML = `<b>ok</b>`;"),
+    ("a.js", "el.innerHTML = '<b>' + 'ok' + '</b>';"),
+    ("a.js", "el.innerHTML = ie ? '<b>5</b>' : '<b>6</b>';"),
+    ("a.js", "el.textContent = x;"),
+    ("a.js", "el.innerText = x;"),
+    ("a.js", "el.innerHTML = DOMPurify.sanitize(x);"),
+    ("a.js", "el.innerHTML = sanitizeHtml(x);"),
+    ("a.js", "el.innerHTML = escapeHtml(x);"),
+    ("a.js", "el.innerHTML = _.escape(x);"),
+    ("a.js", "if (el.innerHTML === x) {}"),
+    ("a.js", "// el.innerHTML = x;"),
+    ("a.js", "document.write('<p>fixe</p>');"),
+    ("a.jsx", '<div dangerouslySetInnerHTML={{ __html: "<br/>" }} />'),
+    ("a.vue", "<div v-html=\"'<b>fixe</b>'\"></div>"),
+    ("a.ejs", "<%- include('entete') %>"),
+    ("a.ejs", "<%- include partials/menu %>"),
+    ("a.ejs", "<%= x %>"),
+    ("a.ejs", "<%- '<hr>' %>"),
+    ("a.jinja", "{{ x }}"),
+    ("a.jinja", "{{ '<br>'|safe }}"),
+    ("a.jinja", "{# {{ x|safe }} #}"),
+    ("a.hbs", "{{ x }}"),
+    ("a.hbs", "{{{body}}}"),
+    ("a.php", "echo htmlspecialchars($_GET['x']);"),
+    ("a.php", "echo $titre;"),
+    ("notes.md", "el.innerHTML = x;"),
+])
+def test_xss_cas_sains(tmp_path, fichier, ligne):
+    (tmp_path / fichier).write_text(ligne + "\n")
+    assert not xss(scanner(tmp_path))
+
+
+def test_xss_source_serveur_dans_l_indice(tmp_path):
+    (tmp_path / "a.js").write_text("const nom = req.query.nom;\nel.innerHTML = '<b>' + nom + '</b>';\n")
+    c = xss(scanner(tmp_path))[("a.js", 2)]
+    assert "req.query.nom" in c.indice
+    assert c.severite_proposee == "majeure"
+
+
+def test_xss_verification_sans_fichier(tmp_path):
+    texte = "\n".join(scanner(tmp_path).verifications)
+    assert "rendu HTML non échappé d'une valeur dynamique" in texte and "0 fichiers examinés" in texte
+
+
+# --- sec.exec-commande ---------------------------------------------------------------------------
+
+# (fichier, ligne) -> sévérité proposée attendue dans la fixture commitée.
+EXEC_FIXTURE = {
+    ("routes/outils.js", 6): "majeure",  # execSync(`… ${dossier}`)
+    ("routes/outils.js", 10): "majeure",  # spawn("ls " + dossier, { shell: true })
+    ("routes/outils.js", 14): "majeure",  # execFile(programme, …)
+    ("routes/outils.js", 32): "majeure",  # eval(expression)
+    ("routes/outils.js", 36): "majeure",  # new Function("a", corps)
+    ("routes/outils.js", 46): "critique",  # cp.exec(… + hote), hote = req.query.hote
+    ("routes/outils.js", 50): "critique",  # exec(`… ${req.query.n} …`)
+    ("app.py", 22): "majeure",  # os.system("…" + dossier)
+    ("app.py", 30): "majeure",  # subprocess.run(f"…", shell=True)
+    ("app.py", 45): "critique",  # eval(expression), request.args
+    ("app.py", 51): "critique",  # os.popen("cat " + nom), request.args
+    ("index.php", 4): "majeure",  # passthru("…" . $dossier)
+    ("index.php", 13): "critique",  # system("…" . $hote), $_GET
+    ("index.php", 14): "critique",  # shell_exec("…" . $_POST['dossier'])
+    ("index.php", 15): "critique",  # `ls -la $hote`
+}
+EXEC_CODE = {("routes/outils.js", 32), ("routes/outils.js", 36), ("app.py", 45)}  # eval, new Function
+
+
+def exec_commande(res: ResultatScan) -> dict[tuple[str, int], object]:
+    return {(c.fichier, c.ligne): c for c in res.candidats if c.regle == "sec.exec-commande"}
+
+
+def test_exec_commande_positifs_et_cas_sains():
+    """Ensemble exact : chaque positif est trouvé, aucun cas sain de la fixture n'est signalé."""
+    trouves = exec_commande(scanner(EXEC))
+    assert set(trouves) == set(EXEC_FIXTURE)
+    for cle, severite in EXEC_FIXTURE.items():
+        c = trouves[cle]
+        assert c.severite_proposee == severite, cle
+        assert c.certain is False
+        assert c.correction_proposee
+        if cle in EXEC_CODE:
+            assert c.reference == "OWASP A03, CWE-95", cle
+            assert c.titre == "Exécution de code avec une valeur dynamique"
+        else:
+            assert c.reference == "OWASP A03, CWE-78", cle
+            assert c.titre == "Exécution de commande avec une valeur dynamique"
+
+
+def test_exec_commande_indices():
+    trouves = exec_commande(scanner(EXEC))
+    assert "execSync" in trouves[("routes/outils.js", 6)].indice
+    assert "shell: true" in trouves[("routes/outils.js", 10)].indice
+    assert "req.query.hote" in trouves[("routes/outils.js", 46)].indice
+    assert "req.query.n" in trouves[("routes/outils.js", 50)].indice
+    assert "shell=True" in trouves[("app.py", 30)].indice
+    assert 'request.args.get("expr")' in trouves[("app.py", 45)].indice
+    assert "$_POST['dossier']" in trouves[("index.php", 14)].indice
+    assert "backticks" in trouves[("index.php", 15)].indice
+    assert "escapeshellarg" in trouves[("index.php", 13)].correction_proposee
+    assert "liste" in trouves[("app.py", 22)].correction_proposee
+
+
+@pytest.mark.parametrize("fichier, ligne", [
+    ("a.js", "const { exec } = require('child_process');\nexec('rm -rf ' + dossier);"),
+    ("a.js", "import { execSync } from 'node:child_process';\nexecSync(cmd);"),
+    ("a.js", "const proc = require('child_process');\nproc.execSync(cmd);"),
+    ("a.js", "import * as proc from 'child_process';\nproc.spawnSync(cmd, { shell: true });"),
+    ("a.js", "// child_process\nrequire('child_process').exec(cmd);"),
+    ("a.js", "const childProcess = require('child_process');\nchildProcess.execFileSync(prog);"),
+    ("a.ts", "// a\neval(code);"),
+    ("a.js", "// a\nconst f = new Function(corps);"),
+    ("a.py", "import os\nos.system(cmd)"),
+    ("a.py", "import os\nos.popen('ls %s' % d)"),
+    ("a.py", "import subprocess\nsubprocess.call('ls ' + d, shell=True)"),
+    ("a.py", "import subprocess\nsubprocess.Popen('ls {}'.format(d), shell = True)"),
+    ("a.py", "import subprocess\nsubprocess.getoutput(cmd)"),
+    ("a.py", "import subprocess as sp\nsp.check_output(cmd, shell=True)"),
+    ("a.py", "from subprocess import run\nrun(cmd, shell=True)"),
+    ("a.py", "# a\nexec(code)"),
+    ("a.py", "# a\neval(expression)"),
+    ("a.php", "<?php\nexec($cmd);"),
+    ("a.php", "<?php\n$r = shell_exec(\"ls $d\");"),
+    ("a.php", "<?php\n$r = `ls {$d}`;"),
+    ("a.php", "<?php\neval($code);"),
+])
+def test_exec_commande_syntaxes(tmp_path, fichier, ligne):
+    (tmp_path / fichier).write_text(ligne + "\n")
+    trouves = exec_commande(scanner(tmp_path))
+    assert set(trouves) == {(fichier, 2)}
+    assert trouves[(fichier, 2)].severite_proposee == "majeure"  # aucune entrée utilisateur visible
+
+
+@pytest.mark.parametrize("fichier, ligne", [
+    ("a.js", "const { exec } = require('child_process');\nexec('git status');"),
+    ("a.js", "const { execSync } = require('child_process');\nexecSync('git rev-parse HEAD').toString();"),
+    ("a.js", "const { spawn } = require('child_process');\nspawn('ls', ['-la', d]);"),
+    ("a.js", "const { spawn } = require('child_process');\nspawn('npm run build', { shell: true });"),
+    ("a.js", "const { execFile } = require('child_process');\nexecFile('git', ['log', branche]);"),
+    ("a.js", "const { exec } = require('child_process');\nconst m = regex.exec(texte);"),
+    ("a.js", "const { exec } = require('child_process');\nconst m = /a(b)/.exec(texte);"),
+    ("a.js", "const { exec } = require('child_process');\ndb.exec(sql);"),
+    ("a.js", "// aucun import du module de processus\nexec(cmd);"),
+    ("a.js", "const { exec } = require('child_process');\n// exec(cmd);"),
+    ("a.js", "const { exec } = require('child_process');\nconst s = 'exec(cmd)';"),
+    ("a.js", "const { exec } = require('child_process');\nfunction exec(cmd) {}"),
+    ("a.js", "// a\nconst f = new Function('return 1');"),
+    ("a.js", "// a\nconst v = obj.eval(x);"),
+    ("a.py", 'import os\nos.system("clear")'),
+    ("a.py", "import subprocess\nsubprocess.run(['ls', '-la', d])"),
+    ("a.py", "import subprocess\nsubprocess.run(cmd)"),
+    ("a.py", "import subprocess\nsubprocess.run('ls -la', shell=True)"),
+    ("a.py", "# a\nmodel.eval()"),
+    ("a.py", "# a\nx = ast.literal_eval(texte)"),
+    ("a.py", "# a\ndef eval(self, x):"),
+    ("a.py", '# a\n"""\neval(code)\n"""'),
+    ("a.php", "<?php\n$pdo->exec($sql);"),
+    ("a.php", "<?php\npassthru('uptime');"),
+    ("a.php", "<?php\n$u = `whoami`;"),
+    ("a.php", "<?php\n// system($cmd);"),
+    ("a.php", "<script>\nconst t = `Bonjour ${nom}`;"),
+    ("notes.md", "os.system(cmd)"),
+])
+def test_exec_commande_cas_sains(tmp_path, fichier, ligne):
+    (tmp_path / fichier).write_text(ligne + "\n")
+    assert not exec_commande(scanner(tmp_path))
+
+
+def test_exec_commande_appel_sur_plusieurs_lignes(tmp_path):
+    (tmp_path / "a.py").write_text(
+        "import subprocess\n"
+        "subprocess.run(\n"
+        "    cmd,\n"
+        "    shell=True,\n"
+        ")\n"
+    )
+    (tmp_path / "b.js").write_text(
+        "const { spawn } = require('child_process');\n"
+        "spawn(commande, {\n"
+        "  shell: true,\n"
+        "});\n"
+    )
+    assert set(exec_commande(scanner(tmp_path))) == {("a.py", 2), ("b.js", 2)}
+
+
+def test_exec_commande_test_plafonne_a_majeure(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_outils.py").write_text(
+        "import os\nnom = request.args['nom']\nos.system('cat ' + nom)\n"
+    )
+    c = exec_commande(scanner(tmp_path))[("tests/test_outils.py", 3)]
+    assert c.severite_proposee == "majeure"
+    assert "fichier de test" in c.indice
+
+
+def test_exec_commande_source_trop_loin(tmp_path):
+    lignes = ["nom = request.args['nom']"] + ["# …"] * 10 + ["os.system('cat ' + nom)"]
+    (tmp_path / "a.py").write_text("\n".join(lignes) + "\n")
+    assert exec_commande(scanner(tmp_path))[("a.py", 12)].severite_proposee == "majeure"
+
+
+def test_exec_commande_verification_sans_fichier(tmp_path):
+    texte = "\n".join(scanner(tmp_path).verifications)
+    assert "exécution de commande ou de code avec une valeur dynamique" in texte and "0 fichiers examinés" in texte
+
+
+@pytest.mark.parametrize("fichier, ligne", [
+    ("a.js", "const t = _.template('<p><%- nom %></p>');"),  # lodash : <%- échappe
+    ("a.py", 'MOTIF = r"(<%-|<%)"'),
+    ("a.py", 'html = "{{ x|safe }}"'),
+    ("a.java", 's = "el.innerHTML = " + x;'),
+])
+def test_xss_syntaxe_hors_de_ses_fichiers(tmp_path, fichier, ligne):
+    (tmp_path / fichier).write_text(ligne + "\n")
+    assert not xss(scanner(tmp_path))
+
+
+def test_xss_et_exec_commande_ligne_minifiee_rapide(tmp_path):
+    """Un bundle minifié (une seule ligne de ~180 Ko) ne doit pas faire exploser la durée."""
+    morceau = "a.innerHTML=b;var c=require('child_process');c.exec(d);eval(e);"
+    (tmp_path / "app.js").write_text(morceau * 3000 + "\n")
+    debut = time.monotonic()
+    res = scanner(tmp_path)
+    assert time.monotonic() - debut < 2
+    assert set(xss(res)) == {("app.js", 1)} and set(exec_commande(res)) == {("app.js", 1)}
+    assert all(len(c.extrait) <= securite.LONGUEUR_EXTRAIT for c in res.candidats)

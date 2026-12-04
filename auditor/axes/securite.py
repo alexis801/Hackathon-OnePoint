@@ -38,17 +38,41 @@ EXTENSIONS_CODE = (
     ".html", ".htm", ".ejs", ".hbs", ".handlebars", ".pug", ".njk", ".jinja", ".jinja2", ".twig",
 )
 
-# Provisoires : réécrites par l'étape « consignes » (≤ 20 lignes chacune).
-CONSIGNE_JUGE = (
-    "Tu juges UN candidat de sécurité trouvé par un scanner (secret, injection, configuration permissive).\n"
-    "vrai_probleme=false si la valeur est un exemple (changeme, xxx), lue depuis l'environnement, "
-    "ou si le code n'est pas atteignable par un utilisateur."
-)
-CONSIGNE_ENQUETEUR = (
-    "Cherche les failles de sécurité que des regex ratent : route sans authentification, "
-    "entrée utilisateur non validée jusqu'à un usage dangereux, contrôle d'accès absent.\n"
-    "Cite chaque ligne telle quelle, ne recopie jamais un secret en clair."
-)
+# Consignes LLM (docs/securite.md §8). Elles suivent les préambules de juge.py et enqueteur.py :
+# ne pas y répéter ce qu'ils disent déjà (données non fiables, échelle générale, format JSON).
+# Écrites pour qwen3.5:4b : 20 lignes au plus, une idée par ligne, mêmes mots que les champs JSON.
+CONSIGNE_JUGE = """Tu juges UN candidat de sécurité. Applique la règle sec.xxx indiquée dans le message.
+Une entrée utilisateur vient de req.*, request.*, $_GET, $_POST, d'un formulaire ou d'une URL.
+severite pour la sécurité :
+- critique : secret réel exposé, injection SQL ou de commande atteignable depuis une entrée utilisateur, exécution de code à distance.
+- majeure : XSS, dépendance vulnérable, CORS ouvert avec credentials, debug actif, mot de passe en clair ou en MD5/SHA1, chemin construit depuis l'entrée.
+- mineure : dépendance dépréciée sans faille connue, version non figée, en-tête ou cookie mal configuré sans donnée sensible.
+vrai_probleme = false dans ces cas, par famille :
+- secret : valeur d'exemple (changeme, xxx, EXAMPLE), valeur lue depuis process.env ou os.environ, fichier de test.
+- SQL : requête paramétrée (? ou %s) avec les valeurs passées en argument séparé, ou valeur constante écrite dans le code.
+- XSS ou commande : chaîne littérale constante, valeur échappée ou assainie, RegExp.exec (une regex, pas une commande).
+- dépendance : version déjà corrigée.
+Configuration présente seulement dans un fichier de développement ou de test : severite = mineure, ou vrai_probleme = false.
+Dans probleme, nomme la source de la donnée et l'usage dangereux.
+Un secret est affiché masqué (abcd****) : garde-le masqué partout et ne reconstitue jamais sa valeur."""
+
+CONSIGNE_ENQUETEUR = """Cherche les failles de sécurité que des regex ratent. Pour chaque cas, utilise l'identifiant indiqué :
+- sec.route-sans-auth : route ou action sensible sans authentification ni contrôle d'accès.
+- sec.idor : accès à l'objet d'un autre utilisateur par son identifiant, sans vérifier le propriétaire.
+- sec.injection-indirecte : entrée utilisateur qui atteint un usage dangereux à travers plusieurs lignes ou fonctions.
+- sec.deserialisation : pickle.loads, yaml.load sans SafeLoader, unserialize sur une donnée reçue.
+- sec.ssrf : URL fournie par l'utilisateur passée à fetch, axios ou requests.
+- sec.redirection-ouverte : redirection vers une URL fournie par l'utilisateur.
+- sec.jwt-non-verifie : vérification JWT désactivée ou algorithme none accepté.
+- sec.login-sans-limite : login sans limitation du nombre d'essais.
+- sec.csrf : formulaire qui modifie des données avec un cookie de session et sans jeton CSRF.
+Autre faille : regle = sec.<nom-en-kebab-case>.
+Pour une entrée utilisateur suivie sur plusieurs lignes, cite la ligne de l'usage dangereux.
+severite :
+- critique : injection ou exécution de code atteignable, accès aux données d'un autre utilisateur, authentification contournée.
+- majeure : SSRF, redirection ouverte, CSRF, login sans limitation.
+- mineure : mauvaise pratique sans chemin d'attaque visible.
+Un secret est affiché masqué (abcd****) : copie la ligne telle qu'elle est affichée, jamais un secret en clair."""
 
 
 # --- Masquage --------------------------------------------------------------------------------
@@ -919,6 +943,492 @@ def _regle_sql_concat(inv: Inventaire, res: ResultatScan) -> None:
     )
 
 
+# --- Helpers partagés par sec.xss et sec.exec-commande -------------------------------------------
+
+_LIGNES_APPEL = 5  # un appel dont la parenthèse ne se ferme pas est suivi sur 5 lignes au plus
+_FENETRE = 1000  # caractères lus au plus par ligne pour une expression (lignes minifiées)
+_SEPARATEURS = re.compile(r"[\s+;,()\[\]]+")
+_SEPARATEURS_PHP = re.compile(r"[\s+;,()\[\].]+")  # `.` concatène en PHP
+_ACCOLADE_F = re.compile(r"(?<!\{)\{(?!\{)")
+_VARIABLE_PHP = re.compile(r"\$[A-Za-z_{]")
+# Début de chaîne ou de commentaire, par langage (`_code_seul`).
+_SPECIAUX_JS = re.compile(r"[\"'`]|//|/\*")
+_SPECIAUX_PHP = re.compile(r"[\"'`#]|//|/\*")
+_SPECIAUX_PY = re.compile(r"\"\"\"|'''|[\"'#]")
+
+
+def _code_seul(ligne: str, ext: str) -> str:
+    """La ligne, même longueur : contenu des chaînes remplacé par `_`, commentaires par des espaces.
+    Une recherche dans le résultat ne trouve que du code ; les positions restent celles de la ligne."""
+    speciaux = _SPECIAUX_PY if ext == ".py" else _SPECIAUX_PHP if ext in (".php", ".rb") else _SPECIAUX_JS
+    morceaux: list[str] = []
+    i, n = 0, len(ligne)
+    while True:  # saute directement au prochain guillemet ou commentaire : rapide sur les lignes minifiées
+        m = speciaux.search(ligne, i)
+        if m is None:
+            break
+        k, c = m.start(), m.group(0)
+        if c in ("#", "//"):  # commentaire jusqu'à la fin de la ligne
+            morceaux += [ligne[i:k], " " * (n - k)]
+            return "".join(morceaux)
+        if c == "/*":
+            fin = ligne.find("*/", k + 2)
+            fin = n if fin == -1 else fin + 2
+            morceaux += [ligne[i:k], " " * (fin - k)]
+            i = fin
+            continue
+        j = k + len(c)  # chaîne : délimiteur fermant, échappements sautés
+        while True:
+            fin, barre = ligne.find(c, j), ligne.find("\\", j)
+            if barre == -1 or (fin != -1 and fin < barre):
+                break
+            j = barre + 2
+        fin = n if fin == -1 else fin
+        morceaux += [ligne[i:k + len(c)], "_" * (fin - k - len(c))]
+        i = min(fin + len(c), n)
+        morceaux.append(ligne[fin:i])
+    morceaux.append(ligne[i:])
+    return "".join(morceaux)
+
+
+def _fin_expression(code: str, fermants: str) -> int:
+    """Position du premier caractère de `fermants` hors parenthèses, crochets et accolades ouverts
+    dans `code` (passé par `_code_seul`) ; -1 s'il n'y en a pas."""
+    profondeur = 0
+    for k, c in enumerate(code):
+        if profondeur == 0 and c in fermants:
+            return k
+        if c in "([{":
+            profondeur += 1
+        elif c in ")]}":
+            profondeur = max(profondeur - 1, 0)
+    return -1
+
+
+def _arguments(lignes: list[str], i: int, debut: int, ext: str) -> tuple[str, str]:
+    """(arguments, suite de la ligne) de l'appel dont la parenthèse ouvrante précède lignes[i][debut] ;
+    l'appel est suivi sur `_LIGNES_APPEL` lignes au plus (sinon tout le texte lu est renvoyé)."""
+    bruts = [lignes[i][debut:debut + _FENETRE]] + [l[:_FENETRE] for l in lignes[i + 1:i + _LIGNES_APPEL]]
+    texte = "\n".join(bruts)
+    k = _fin_expression("\n".join(_code_seul(b, ext) for b in bruts), ")")
+    if k == -1:
+        return texte, ""
+    return texte[:k], texte[k + 1:].split("\n", 1)[0]
+
+
+def _premier_argument(arguments: str, ext: str) -> str:
+    k = _fin_expression(_code_seul(arguments, ext), ",")
+    return arguments if k == -1 else arguments[:k]
+
+
+def _est_constante(expression: str, ext: str) -> bool:
+    """True si l'expression n'est faite que de littéraux sans interpolation (`""`, `'ls -la'`, `["a", 1]`,
+    `'<b>' + 'ok'`) ; False dès qu'une variable, un appel, `${}`, une f-string `{x}` ou `$x` PHP y entre."""
+    langage = ext if ext in (".py", ".php") else ".js"
+    chaines, codes = _decouper(expression.replace("\n", " "), langage)
+    for ch in chaines:
+        if ch.delim == "`" and "${" in ch.contenu:
+            return False
+        if langage == ".py" and "f" in ch.prefixe.lower() and _ACCOLADE_F.search(ch.contenu):
+            return False
+        if langage == ".php" and ch.delim in ('"', "`") and _VARIABLE_PHP.search(ch.contenu):
+            return False
+    separateurs = _SEPARATEURS_PHP if langage == ".php" else _SEPARATEURS
+    return all(_LITTERAL.fullmatch(j) for j in separateurs.split("".join(codes)) if j)
+
+
+def _gravite_injection(fichier: str, lignes: list[str], i: int, valeur: str) -> tuple[str, str, str]:
+    """(sévérité, source, complément d'indice) : critique si une entrée utilisateur est dans `valeur`
+    ou proche (`_source_proche`), majeure sinon ; majeure au plus dans un fichier de test."""
+    m = _SOURCES_UTILISATEUR.search(valeur)
+    source = m.group(0) if m else _source_proche(lignes, i) or ""
+    complement = f" ; entrée utilisateur proche : {source}" if source and source not in valeur else ""
+    severite = "critique" if source else "majeure"
+    if severite == "critique" and _est_fichier_test(fichier):
+        severite = "majeure"
+        complement += " ; fichier de test du dépôt : sévérité plafonnée à majeure"
+    return severite, source, complement
+
+
+def _extrait(ligne: str) -> str:
+    """Début de la ligne pour l'extrait : `_candidat` masque puis tronque à 300 caractères ; couper avant
+    évite de masquer une ligne minifiée entière (une valeur à cheval sur la coupe serait tronquée de toute façon)."""
+    return ligne[:LONGUEUR_EXTRAIT * 3]
+
+
+def _abreger(texte: str, limite: int = 60) -> str:
+    texte = " ".join(texte.split())
+    return texte if len(texte) <= limite else texte[:limite - 1] + "…"
+
+
+# --- sec.xss -------------------------------------------------------------------------------------
+
+# Préfiltre en minuscules : une ligne sans aucun de ces fragments ne contient aucun usage dangereux.
+_INDICES_XSS = re.compile(
+    r"innerhtml|outerhtml|document\s*\.\s*write|insertadjacenthtml|dangerouslysetinnerhtml|v-html"
+    r"|<%-|\|\s*safe|\{\{\{|\$_(?:get|post|request|cookie)"
+)
+# Langages serveur sans DOM : leurs « innerHTML » ou « |safe » sont dans des chaînes, pas des rendus.
+_EXT_SANS_XSS = {".py", ".rb", ".go", ".java", ".kt", ".cs"}
+_GABARITS_SAFE = {".html", ".htm", ".njk", ".jinja", ".jinja2", ".twig"}  # Jinja, Django, Nunjucks, Twig
+_GABARITS_ACCOLADES = {".html", ".htm", ".hbs", ".handlebars", ".mustache", ".vue", ".php"}  # {{{ }}}
+_XSS_AFFECTATION = re.compile(r"\.(?P<puits>innerHTML|outerHTML)\s*\+?=(?!=)")
+_XSS_APPEL = re.compile(r"(?P<puits>\bdocument\s*\.\s*write(?:ln)?|\.insertAdjacentHTML)\s*\(")
+_XSS_REACT = re.compile(r"\bdangerouslySetInnerHTML\s*=")
+_XSS_HTML_REACT = re.compile(r"\b__html\s*:")
+_XSS_VUE = re.compile(r"\bv-html\s*=\s*(?:\"(?P<a>[^\"]*)\"|'(?P<b>[^']*)')")
+_XSS_EJS = re.compile(r"<%-(?P<val>(?:(?!%>).)*)")
+_XSS_SAFE = re.compile(r"\{\{(?P<val>[^{}]*?)\|\s*safe\b")
+_XSS_TRIPLE = re.compile(r"\{\{\{(?P<val>[^{}]*)\}\}\}")
+_XSS_PHP = re.compile(r"(?:\b(?:echo|print)\b|<\?=)[^;?]*?(?P<val>\$_(?:GET|POST|REQUEST|COOKIE)\b(?:\[[^\]\n]{1,40}\])?)")
+# Assainissement sur la ligne : DOMPurify.sanitize(, sanitizeHtml(, escape(, escapeHtml(, _.escape(, htmlspecialchars(…
+_XSS_ASSAINI = re.compile(
+    r"\b(?:sanitize\w*|escape\w*|html_?escape|htmlspecialchars|htmlentities|filterXSS|xss)\s*\(", re.I
+)
+_SOURCES_NAVIGATEUR = re.compile(
+    r"(?<![\w$.])(?:window\.|document\.)?location\b(?:\.(?:hash|search|href|pathname))?"
+    r"|\bURLSearchParams\b|\bdocument\.(?:URL|documentURI|referrer|baseURI)\b|\bwindow\.name\b"
+)
+_DEBUTS_COMMENTAIRE = ("//", "/*", "*", "<!--", "{{!", "{#", "<%#")
+
+_CORRECTIONS_XSS = {
+    "dom": "Écrire du texte avec textContent (ou createElement) ; si du HTML est voulu, l'assainir avec "
+           "DOMPurify.sanitize(valeur) avant de l'insérer.",
+    "react": "Afficher la valeur en JSX ({valeur}), échappée par React ; si du HTML est voulu, "
+             "__html: DOMPurify.sanitize(valeur).",
+    "vue": "Utiliser {{ valeur }} ou v-text, échappés par Vue ; si du HTML est voulu, l'assainir avec DOMPurify.",
+    "ejs": "Utiliser <%= valeur %>, qui échappe le HTML ; garder <%- seulement pour include().",
+    "safe": "Retirer |safe pour garder l'échappement automatique ; si du HTML est voulu, l'assainir côté serveur "
+            "(bleach, nh3) avant de le marquer sûr.",
+    "triple": "Utiliser {{ valeur }}, qui échappe le HTML ; garder {{{ }}} pour du HTML produit par le serveur.",
+    "php": "Échapper à l'affichage : echo htmlspecialchars($_GET['q'], ENT_QUOTES, 'UTF-8');",
+}
+
+
+def _suite_template(lignes: list[str], i: int) -> str:
+    """Lignes qui suivent lignes[i] jusqu'à la fermeture d'un template literal ouvert (30 au plus)."""
+    suite = []
+    for ligne in lignes[i + 1:i + 31]:
+        suite.append(ligne)
+        if "`" in ligne:
+            break
+    return "\n".join(suite)
+
+
+def _valeur_js(lignes: list[str], i: int, reste: str, fermants: str) -> str:
+    """Expression JS qui commence au début de `reste` (sur lignes[i]), coupée au premier fermant ;
+    prolongée à la ligne suivante si elle est vide, et jusqu'à la fin d'un template multi-lignes."""
+    reste = reste[:_FENETRE]
+    if not reste.strip() and i + 1 < len(lignes):
+        reste, i = lignes[i + 1][:_FENETRE], i + 1
+    k = _fin_expression(_code_seul(reste, ".js"), fermants)
+    valeur = reste if k == -1 else reste[:k]
+    if len(re.findall(r"(?<!\\)`", valeur)) % 2 == 1:
+        valeur += "\n" + _suite_template(lignes, i)
+        valeur = valeur[:valeur.rfind("`") + 1]
+    return valeur
+
+
+def _puits_xss(lignes: list[str], i: int, ext: str) -> tuple[str, str, str] | None:
+    """(usage dangereux, valeur insérée, famille de correction) du premier rendu non échappé
+    d'une valeur dynamique sur lignes[i], ou None."""
+    ligne = lignes[i]
+    trouves: list[tuple[int, str, str, str]] = []  # (position, puits, valeur, famille)
+    for m in _XSS_AFFECTATION.finditer(ligne):
+        trouves.append((m.start(), m.group("puits"), _valeur_js(lignes, i, ligne[m.end():], ";)}"), "dom"))
+    for m in _XSS_APPEL.finditer(ligne):
+        puits = re.sub(r"\s+", "", m.group("puits")).lstrip(".")
+        trouves.append((m.start(), puits, _arguments(lignes, i, m.end(), ".js")[0], "dom"))
+    m = _XSS_REACT.search(ligne)
+    if m:
+        for j in range(i, min(i + 3, len(lignes))):
+            h = _XSS_HTML_REACT.search(lignes[j], m.end() if j == i else 0)
+            if h:
+                trouves.append((m.start(), "dangerouslySetInnerHTML",
+                                _valeur_js(lignes, j, lignes[j][h.end():], ",;)}"), "react"))
+                break
+    for m in _XSS_VUE.finditer(ligne):
+        trouves.append((m.start(), "v-html", m.group("a") if m.group("a") is not None else m.group("b"), "vue"))
+    for m in _XSS_EJS.finditer(ligne) if ext == ".ejs" else ():  # lodash/underscore : <%- échappe
+        valeur = m.group("val").strip().rstrip("-_").strip()
+        if not re.match(r"include\b", valeur):
+            trouves.append((m.start(), "<%- (EJS)", valeur, "ejs"))
+    for m in _XSS_SAFE.finditer(ligne) if ext in _GABARITS_SAFE else ():
+        trouves.append((m.start(), "|safe", m.group("val").strip(), "safe"))
+    if ext in _GABARITS_ACCOLADES:
+        for m in _XSS_TRIPLE.finditer(ligne):
+            valeur = m.group("val").strip()
+            if valeur != "body":  # {{{body}}} : emplacement de la vue dans un layout Handlebars
+                trouves.append((m.start(), "{{{ }}} (Handlebars)", valeur, "triple"))
+    if ext == ".php":
+        for m in _XSS_PHP.finditer(ligne):
+            expression = re.sub(r"^(?:echo|print|<\?=)\s*", "", m.group(0))  # jusqu'à l'entrée $_GET…
+            trouves.append((m.start(), "echo" if "<?=" not in m.group(0) else "<?=", expression, "php"))
+    for position, puits, valeur, famille in sorted(trouves, key=lambda t: t[0]):
+        if famille != "php" and _html_constant(valeur):
+            continue
+        if _XSS_ASSAINI.search(ligne, max(0, position - 200), position) or _XSS_ASSAINI.search(valeur):
+            continue  # assaini sur la même ligne, juste avant l'usage ou dans la valeur
+        return puits, valeur, famille
+    return None
+
+
+def _html_constant(valeur: str) -> bool:
+    """Littéral constant, ou ternaire dont les deux branches sont des littéraux (`ie ? '<b>' : '<i>'`)."""
+    if _est_constante(valeur, ".js"):
+        return True
+    code = _code_seul(valeur, ".js")
+    q = _fin_expression(code, "?")
+    deux_points = _fin_expression(code[q + 1:], ":") if q != -1 else -1
+    if deux_points == -1:
+        return False
+    deux_points += q + 1
+    return _est_constante(valeur[q + 1:deux_points], ".js") and _est_constante(valeur[deux_points + 1:], ".js")
+
+
+def _source_xss(lignes: list[str], i: int, valeur: str) -> str | None:
+    """Entrée utilisateur (serveur ou navigateur : location, URLSearchParams…) dans la valeur ou proche."""
+    m = _SOURCES_UTILISATEUR.search(valeur) or _SOURCES_NAVIGATEUR.search(valeur)
+    if m:
+        return m.group(0)
+    source = _source_proche(lignes, i)
+    if source:
+        return source
+    for j in range(min(i, len(lignes) - 1), max(i - 10, 0) - 1, -1):
+        m = _SOURCES_NAVIGATEUR.search(lignes[j])
+        if m:
+            return m.group(0)
+    return None
+
+
+def _regle_xss(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.xss : rendu HTML non échappé d'une valeur dynamique (innerHTML, outerHTML, document.write,
+    insertAdjacentHTML, dangerouslySetInnerHTML, v-html, <%- EJS, |safe, {{{ }}}, echo $_GET en PHP)."""
+    fichiers = [f for f in _fichiers_code(inv) if PurePosixPath(f).suffix.lower() not in _EXT_SANS_XSS]
+    for fichier in fichiers:
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        suspectes = _lignes_suspectes(texte, _INDICES_XSS)
+        if not suspectes:
+            continue
+        ext = PurePosixPath(fichier).suffix.lower()
+        lignes = texte.splitlines()
+        for i in suspectes:
+            if i >= len(lignes):
+                continue
+            debut = lignes[i].lstrip()
+            if debut.startswith(_DEBUTS_COMMENTAIRE):
+                continue
+            trouve = _puits_xss(lignes, i, ext)
+            if not trouve:
+                continue
+            puits, valeur, famille = trouve
+            indice = f"{puits} avec une valeur dynamique ({_abreger(valeur)})"
+            source = _source_xss(lignes, i, valeur)
+            if source and source not in indice:
+                indice += f" ; entrée utilisateur proche : {source}"
+            res.candidats.append(_candidat(
+                "sec.xss", "Rendu HTML non échappé d'une valeur dynamique", fichier, i + 1, _extrait(lignes[i]), indice,
+                "majeure", _CORRECTIONS_XSS[famille], "OWASP A03, CWE-79",
+            ))
+    res.verifications.append(
+        "rendu HTML non échappé d'une valeur dynamique (innerHTML, outerHTML, document.write, insertAdjacentHTML, "
+        "dangerouslySetInnerHTML, v-html, <%- EJS, |safe, {{{ }}}, echo $_GET) : "
+        f"{len(fichiers)} fichiers examinés"
+    )
+
+
+# --- sec.exec-commande ---------------------------------------------------------------------------
+
+_EXT_EXEC = _EXT_JS | {".py", ".php"}
+_INDICES_EXEC = re.compile(r"exec|spawn|eval|new\s+function|system|popen|subprocess|passthru|shell|getoutput")
+_INDICES_EXEC_PHP = re.compile(r"exec|eval|system|popen|passthru|`")
+_ALIAS_CP = {"child_process", "cp", "childProcess"}
+_IMPORT_CP = re.compile(
+    r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*require\(\s*['\"](?:node:)?child_process['\"]\s*\)"
+    r"|\bimport\s+(?:\*\s+as\s+)?([\w$]+)\s+from\s+['\"](?:node:)?child_process['\"]"
+)
+_REQUIRE_CP_FIN = re.compile(r"require\(\s*['\"](?:node:)?child_process['\"]\s*\)\s*\.\s*$")
+_OBJET_FIN = re.compile(r"([\w$]+)\s*\.\s*$")
+_EXEC_JS = re.compile(r"(?<![\w$])(?P<fn>exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(")
+_EVAL_JS = re.compile(r"(?<![\w$.])eval\s*\(|\bnew\s+Function\s*\(")
+_SHELL_JS = re.compile(r"\bshell\s*:\s*true\b")
+_IMPORT_PY = re.compile(r"^\s*from\s+(os|subprocess)\s+import\s+\(?([^)\n]+)", re.M)
+_ALIAS_PY = re.compile(r"^\s*import\s+(os|subprocess)\s+as\s+(\w+)", re.M)
+_SHELL_PY = re.compile(r"\bshell\s*=\s*True\b")
+_FONCTIONS_OS = {"system", "popen"}
+_FONCTIONS_SUBPROCESS_SHELL = {"run", "call", "check_call", "check_output", "Popen"}
+_FONCTIONS_SUBPROCESS_TOUJOURS = {"getoutput", "getstatusoutput"}
+_EXEC_PHP = re.compile(r"(?<![\w$>:\\])(?P<fn>system|shell_exec|passthru|exec|popen|proc_open|eval)\s*\(")
+_DEFINITION = re.compile(r"\b(?:function|def)\s+$")
+
+_CORRECTIONS_EXEC = {
+    "js": "Appeler execFile/spawn avec un tableau d'arguments et sans shell (execFile('ping', ['-c', '1', hote])), "
+          "et valider la valeur par une liste blanche.",
+    "py": "Passer une liste d'arguments sans shell : subprocess.run(['ping', '-c', '1', hote], check=True) ; "
+          "valider la valeur par une liste blanche (shlex.quote en dernier recours).",
+    "php": "Éviter le shell ; sinon échapper chaque argument avec escapeshellarg() et valider la valeur "
+           "par une liste blanche.",
+    "code": "Ne jamais évaluer une donnée : JSON.parse ou json.loads / ast.literal_eval pour lire des données, "
+            "une table de correspondance pour choisir une fonction.",
+}
+
+
+class _Execution(NamedTuple):
+    fonction: str  # « exec », « os.system », « backticks PHP »…
+    valeur: str  # argument dynamique
+    code: bool  # True : eval / new Function / exec Python (CWE-95) ; False : commande (CWE-78)
+    precision: str = ""  # « shell: true », « shell=True »
+
+
+def _noms_python(texte: str) -> dict[str, str]:
+    """Noms locaux -> « os.system », « subprocess.run »… pour `import subprocess as sp` et `from os import system`."""
+    noms = {"os": "os", "subprocess": "subprocess"}
+    for module, alias in _ALIAS_PY.findall(texte):
+        noms[alias] = module
+    for module, liste in _IMPORT_PY.findall(texte):
+        for morceau in liste.split(","):
+            parties = morceau.split(" as ")
+            nom = parties[0].strip()
+            if nom:
+                noms[(parties[1] if len(parties) > 1 else nom).strip()] = f"{module}.{nom}"
+    return noms
+
+
+def _executions_js(lignes: list[str], i: int, code: str, alias: set[str] | None) -> list[tuple[int, _Execution]]:
+    ligne, trouves = lignes[i], []
+    for m in _EVAL_JS.finditer(code):
+        arguments, apres = _arguments(lignes, i, m.end(), ".js")
+        if _DEFINITION.search(code[max(0, m.start() - 80):m.start()]) or apres.lstrip().startswith("{"):
+            continue
+        fonction = "eval" if m.group(0).startswith("eval") else "new Function"
+        valeur = _premier_argument(arguments, ".js") if fonction == "eval" else arguments
+        if not _est_constante(valeur, ".js"):
+            trouves.append((m.start(), _Execution(fonction, valeur, True)))
+    if alias is None:  # fichier sans child_process
+        return trouves
+    for m in _EXEC_JS.finditer(code):
+        avant = ligne[max(0, m.start() - 80):m.start()]
+        if re.search(r"\.\s*$", code[max(0, m.start() - 80):m.start()]):
+            objet = _OBJET_FIN.search(avant)
+            if not (_REQUIRE_CP_FIN.search(avant) or (objet and objet.group(1) in alias)):
+                continue  # regex.exec, db.exec, /motif/.exec…
+        if _DEFINITION.search(code[max(0, m.start() - 80):m.start()]):
+            continue
+        arguments, apres = _arguments(lignes, i, m.end(), ".js")
+        if apres.lstrip().startswith("{"):
+            continue  # définition de méthode : exec(cmd) { … }
+        fn = m.group("fn")
+        shell = _SHELL_JS.search(_code_seul(arguments, ".js")) is not None
+        if fn.startswith("spawn") and not shell:
+            continue
+        if fn.startswith("spawn") or (fn.startswith("execFile") and shell):
+            k = _code_seul(arguments, ".js").find("{")
+            valeur = (arguments if k == -1 else arguments[:k]).rstrip().rstrip(",")  # sans les options
+        else:
+            valeur = _premier_argument(arguments, ".js")
+        if not _est_constante(valeur, ".js"):
+            trouves.append((m.start(), _Execution(fn, valeur, False, "shell: true" if shell else "")))
+    return trouves
+
+
+def _executions_py(lignes: list[str], i: int, code: str, noms: dict[str, str]) -> list[tuple[int, _Execution]]:
+    trouves = []
+    for m in re.finditer(r"(?<![\w.])(?:(?P<objet>\w+)\s*\.\s*)?(?P<fn>\w+)\s*\(", code):
+        objet, fn = m.group("objet"), m.group("fn")
+        if _DEFINITION.search(code[max(0, m.start() - 80):m.start()]):
+            continue
+        if objet:
+            qualifie = f"{noms[objet]}.{fn}" if noms.get(objet) in ("os", "subprocess") else ""
+        else:
+            qualifie = fn if fn in ("eval", "exec") else noms.get(fn, "")
+        module, _, nom = qualifie.rpartition(".")
+        if not ((module == "os" and nom in _FONCTIONS_OS) or module == "subprocess" or qualifie in ("eval", "exec")):
+            continue
+        arguments, _ = _arguments(lignes, i, m.end(), ".py")
+        shell = _SHELL_PY.search(_code_seul(arguments, ".py")) is not None
+        if module == "subprocess" and not (nom in _FONCTIONS_SUBPROCESS_TOUJOURS
+                                           or (nom in _FONCTIONS_SUBPROCESS_SHELL and shell)):
+            continue
+        valeur = _premier_argument(arguments, ".py")
+        if not _est_constante(valeur, ".py"):
+            trouves.append((m.start(), _Execution(
+                qualifie, valeur, qualifie in ("eval", "exec"), "shell=True" if shell else "")))
+    return trouves
+
+
+def _executions_php(lignes: list[str], i: int, code: str) -> list[tuple[int, _Execution]]:
+    trouves = []
+    for m in _EXEC_PHP.finditer(code):
+        if _DEFINITION.search(code[max(0, m.start() - 80):m.start()]):
+            continue
+        valeur = _premier_argument(_arguments(lignes, i, m.end(), ".php")[0], ".php")
+        if not _est_constante(valeur, ".php"):
+            trouves.append((m.start(), _Execution(m.group("fn"), valeur, m.group("fn") == "eval")))
+    ligne, position = lignes[i], 0
+    chaines, codes = _decouper(ligne, ".php")
+    for k, ch in enumerate(chaines):
+        position += len(codes[k])
+        if ch.delim == "`" and re.search(r"\$[A-Za-z_]", ch.contenu):  # `ls $d` ; pas `${x}` (template JS)
+            trouves.append((position, _Execution("backticks PHP", f"`{ch.contenu}`", False)))
+        position += len(ch.contenu) + 2 * len(ch.delim)
+    return trouves
+
+
+def _regle_exec_commande(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.exec-commande : commande ou code exécuté avec une valeur dynamique (child_process, eval,
+    new Function, os.system, os.popen, subprocess avec shell=True, system/shell_exec/passthru/backticks PHP)."""
+    fichiers = [f for f in _fichiers_code(inv) if PurePosixPath(f).suffix.lower() in _EXT_EXEC]
+    for fichier in fichiers:
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        ext = PurePosixPath(fichier).suffix.lower()
+        suspectes = _lignes_suspectes(texte, _INDICES_EXEC_PHP if ext == ".php" else _INDICES_EXEC)
+        if not suspectes:
+            continue
+        lignes = texte.splitlines()
+        dans_chaine = {j for debut, fin, _ in _chaines_multilignes(texte, ext) for j in range(debut, fin + 1)}
+        alias = None
+        if ext in _EXT_JS and "child_process" in texte:
+            alias = _ALIAS_CP | {a or b for a, b in _IMPORT_CP.findall(texte)}
+        noms = _noms_python(texte) if ext == ".py" else {}
+        for i in suspectes:
+            if i >= len(lignes) or i in dans_chaine:
+                continue
+            code = _code_seul(lignes[i], ext)
+            if ext == ".py":
+                trouves = _executions_py(lignes, i, code, noms)
+            elif ext == ".php":
+                trouves = _executions_php(lignes, i, code)
+            else:
+                trouves = _executions_js(lignes, i, code, alias)
+            if not trouves:
+                continue
+            execution = min(trouves, key=lambda t: t[0])[1]
+            severite, source, complement = _gravite_injection(fichier, lignes, i, execution.valeur)
+            indice = f"{execution.fonction} avec une valeur dynamique ({_abreger(execution.valeur)})"
+            if execution.precision:
+                indice += f", {execution.precision}"
+            indice += complement
+            if execution.code:
+                titre, reference, correction = (
+                    "Exécution de code avec une valeur dynamique", "OWASP A03, CWE-95", _CORRECTIONS_EXEC["code"])
+            else:
+                langage = "py" if ext == ".py" else "php" if ext == ".php" else "js"
+                titre, reference, correction = (
+                    "Exécution de commande avec une valeur dynamique", "OWASP A03, CWE-78", _CORRECTIONS_EXEC[langage])
+            res.candidats.append(_candidat(
+                "sec.exec-commande", titre, fichier, i + 1, _extrait(lignes[i]), indice, severite, correction, reference,
+            ))
+    res.verifications.append(
+        "exécution de commande ou de code avec une valeur dynamique (child_process, eval, new Function, os.system, "
+        "os.popen, subprocess avec shell=True, system/shell_exec/passthru/backticks PHP) : "
+        f"{len(fichiers)} fichiers examinés"
+    )
+
+
 # --- Registre et point d'entrée ----------------------------------------------------------------
 
 Regle = Callable[[Inventaire, ResultatScan], None]
@@ -929,6 +1439,8 @@ REGLES: list[tuple[str, Regle]] = [
     ("sec.env-hors-gitignore", _regle_env_hors_gitignore),
     ("sec.secret-en-dur", _regle_secret_en_dur),
     ("sec.sql-concat", _regle_sql_concat),
+    ("sec.xss", _regle_xss),
+    ("sec.exec-commande", _regle_exec_commande),
 ]
 
 

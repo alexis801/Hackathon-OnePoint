@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block contenu %}
+<h1>{{ article.titre }}</h1>
+<div class="corps">{{ article.contenu|safe }}</div>
+<p class="resume">{{ article.resume | striptags | safe }}</p>
+{{ "<br>"|safe }}
+{# {{ brouillon|safe }} #}
+<p>{{ article.auteur }}</p>
+{% endblock %}
