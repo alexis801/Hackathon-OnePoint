@@ -1,0 +1,56 @@
+{
+  "agent": "structure",
+  "project": "audit-00-echauffement",
+  "summary": "4 problème(s) détecté(s).",
+  "findings": [
+    {
+      "id": "STRUCT-001",
+      "title": "Le document ne déclare pas sa langue",
+      "severity": "medium",
+      "file": "index.html",
+      "line": 2,
+      "code_evidence": "<html>",
+      "explanation": "Sans attribut lang, les technologies d’assistance ne peuvent pas déterminer la langue principale du document.",
+      "recommendation": "Déclarer la langue principale, par exemple avec lang=\"fr\" sur l’élément html.",
+      "confidence": "high",
+      "verification": "automated"
+    },
+    {
+      "id": "STRUCT-002",
+      "title": "Le logo n’a pas d’alternative textuelle",
+      "severity": "medium",
+      "file": "index.html",
+      "line": 13,
+      "code_evidence": "<img src=\"img/logo.png\" class=\"logo\">",
+      "explanation": "L’image ne possède pas d’attribut alt ; son contenu n’a donc pas d’alternative textuelle explicite.",
+      "recommendation": "Ajouter un texte alternatif pertinent ou alt=\"\" si le logo est redondant avec le titre adjacent.",
+      "confidence": "high",
+      "verification": "automated"
+    },
+    {
+      "id": "STRUCT-003",
+      "title": "Le titre de bienvenue saute des niveaux de titre",
+      "severity": "low",
+      "file": "index.html",
+      "line": 24,
+      "code_evidence": "<h4>Bienvenue</h4>",
+      "explanation": "Ce titre de section est de niveau 4 alors que le document utilise un h1 puis des h2 dans les sections voisines ; cela crée une hiérarchie incohérente.",
+      "recommendation": "Remplacer h4 par un niveau cohérent avec la structure, vraisemblablement h2.",
+      "confidence": "high",
+      "verification": "manual"
+    },
+    {
+      "id": "STRUCT-004",
+      "title": "Le champ e-mail n’a pas de libellé associé",
+      "severity": "medium",
+      "file": "index.html",
+      "line": 49,
+      "code_evidence": "<input type=\"email\" name=\"email\" placeholder=\"Votre e-mail\">",
+      "explanation": "Le champ repose uniquement sur son placeholder, qui ne constitue pas un libellé persistant explicitement associé.",
+      "recommendation": "Ajouter un élément label associé au champ par id et for.",
+      "confidence": "high",
+      "verification": "automated"
+    }
+  ],
+  "manual_checks": []
+}

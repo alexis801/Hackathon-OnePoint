@@ -1,0 +1,73 @@
+{
+  "agent": "conformite",
+  "summary": "6 findings examinés. Les correspondances proposées sont des pistes à confirmer sur le rendu et le comportement de la page ; l’analyse statique ne suffit pas à établir la conformité.",
+  "mappings": [
+    {
+      "finding_id": "STRUCT-001",
+      "rgaa_criterion": "8.3",
+      "rgaa_topic": "Langue par défaut",
+      "wcag_criterion": "3.1.1",
+      "wcag_level": "A",
+      "justification": "L’absence apparente de langue sur <html> peut empêcher l’identification de la langue par défaut. Vérifier qu’aucune déclaration applicable n’est présente ailleurs.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "STRUCT-002",
+      "rgaa_criterion": "1.1.1",
+      "rgaa_topic": "Alternative textuelle d’une image",
+      "wcag_criterion": "1.1.1",
+      "wcag_level": "A",
+      "justification": "Si le logo transmet une information, il doit avoir une alternative textuelle pertinente. S’il est décoratif ou redondant, alt=\"\" peut convenir ; son rôle dans le contexte reste à vérifier.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "STRUCT-003",
+      "rgaa_criterion": "9.1",
+      "rgaa_topic": "Hiérarchie des titres",
+      "wcag_criterion": "1.3.1",
+      "wcag_level": "A",
+      "justification": "Un saut de niveau isolé ne démontre pas à lui seul une violation : la structure et les relations doivent être évaluées dans le document complet. RGAA 9.1 et WCAG 1.3.1 sont des correspondances possibles si la hiérarchie reflète mal l’organisation du contenu.",
+      "mapping_confidence": "medium"
+    },
+    {
+      "finding_id": "STRUCT-004",
+      "rgaa_criterion": "11.1",
+      "rgaa_topic": "Libellé de champ de formulaire",
+      "wcag_criterion": "3.3.2",
+      "wcag_level": "A",
+      "justification": "Si aucun autre libellé accessible n’est associé au champ, son intitulé doit décrire son objet ; un placeholder seul ne suffit généralement pas comme libellé persistant. Vérifier le DOM et le nom accessible.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "INTER-001",
+      "rgaa_criterion": "7.3",
+      "rgaa_topic": "Compatibilité des scripts avec le clavier",
+      "wcag_criterion": "2.1.1",
+      "wcag_level": "A",
+      "justification": "L’élément <div> avec onclick n’est pas nativement focalisable ni activable au clavier. Confirmer le comportement effectif ; un bouton natif fournit le clavier et le focus attendus.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "INTER-002",
+      "rgaa_criterion": "10.7",
+      "rgaa_topic": "Visibilité du focus",
+      "wcag_criterion": "2.4.7",
+      "wcag_level": "AA",
+      "justification": "Supprimer l’outline sans indicateur de remplacement peut rendre le focus clavier invisible. Vérifier tous les états de focus rendus, y compris les styles hérités ou conditionnels.",
+      "mapping_confidence": "high"
+    }
+  ],
+  "manual_checks": [
+    "STRUCT-001 : examiner la page complète et les éventuelles déclarations de langue ; vérifier que la langue déclarée correspond à la langue principale du contenu.",
+    "STRUCT-002 : déterminer si le logo porte une information ou est redondant avec le texte voisin, puis vérifier l’alternative accessible.",
+    "STRUCT-003 : examiner la hiérarchie de tous les titres et la structure réelle des sections ; un saut de niveau seul n’établit pas l’échec.",
+    "STRUCT-004 : inspecter les associations label/for, aria-label/aria-labelledby et le nom accessible calculé.",
+    "INTER-001 : tester la navigation et l’activation au clavier, ainsi que l’ouverture du panneau et la gestion du focus.",
+    "INTER-002 : parcourir au clavier les champs et boutons concernés et vérifier la visibilité et le contraste de l’indicateur de focus."
+  ],
+  "limitations": [
+    "L’analyse statique d’extraits ne confirme pas le DOM complet, les styles calculés, les attributs ou comportements ajoutés par scripts, ni l’expérience avec des technologies d’assistance.",
+    "Les constats dépendent du contexte : rôle informatif ou décoratif du logo, structure globale des titres, libellé accessible du champ et rendu effectif du focus.",
+    "WCAG 2.2 ajoute notamment le critère 2.4.11 sur l’occultation du focus, mais les éléments fournis ne permettent pas d’en évaluer l’application."
+  ]
+}

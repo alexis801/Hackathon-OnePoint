@@ -1,0 +1,32 @@
+{
+  "agent": "interactions",
+  "project": "audit-00-echauffement",
+  "summary": "2 problème(s) détecté(s).",
+  "findings": [
+    {
+      "id": "INTER-001",
+      "title": "Le contrôle de commande n’est pas accessible au clavier",
+      "severity": "high",
+      "file": "index.html",
+      "line": 40,
+      "code_evidence": "<div class=\"bouton\" onclick=\"ouvrirCommande()\">Commander</div>",
+      "explanation": "Cet élément déclenche l’ouverture du panneau mais n’est pas un contrôle clavier natif et ne peut pas recevoir le focus par tabulation. Les utilisateurs naviguant au clavier ne peuvent donc pas l’activer.",
+      "recommendation": "Utiliser un bouton natif, par exemple <button type=\"button\">, pour déclencher l’ouverture du panneau.",
+      "confidence": "high",
+      "verification": "manual"
+    },
+    {
+      "id": "INTER-002",
+      "title": "Le style supprime l’indicateur de focus",
+      "severity": "medium",
+      "file": "style.css",
+      "line": 63,
+      "code_evidence": "input:focus, button:focus {\n  outline: none;\n}",
+      "explanation": "Lorsqu’un champ ou le bouton d’inscription reçoit le focus clavier, son contour est supprimé sans qu’un indicateur de remplacement soit défini dans le code fourni.",
+      "recommendation": "Conserver le contour natif ou définir un indicateur de focus visible avec un contraste suffisant.",
+      "confidence": "high",
+      "verification": "manual"
+    }
+  ],
+  "manual_checks": []
+}
