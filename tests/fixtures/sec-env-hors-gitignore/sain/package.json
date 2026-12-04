@@ -1,0 +1,4 @@
+{
+  "name": "sain",
+  "dependencies": { "dotenv": "^16.4.5" }
+}
