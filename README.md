@@ -46,10 +46,101 @@ Un pipeline en 6 étapes. Le **code** explore, détecte et vérifie. Les **agent
 | Agent | Combien | Ce qu'il reçoit | Ce qu'il renvoie | Ce que le code contrôle |
 | --- | --- | --- | --- | --- |
 | **Juge** accessibilité / sécurité / green IT | 1 consigne par axe, 1 appel par candidat (en parallèle) | Le candidat et ±7 lignes de contexte numérotées | À corriger oui/non, sévérité, problème, correction | Fichier, ligne et preuve viennent du scanner, jamais du modèle |
-| **Enquêteur** accessibilité / sécurité / green IT | 1 par axe, par lots de 60 000 caractères | Les fichiers source de son axe, numérotés, et les constats déjà trouvés | De nouveaux constats avec fichier, ligne et extrait exact | Extrait introuvable à ±3 lignes : constat rejeté. Doublon : supprimé |
+| **Enquêteur** accessibilité / sécurité / green IT | 1 par axe (2 pour le green IT : front et back), par lots de 60 000 caractères | Les fichiers source de son axe (ou de son côté, front ou back), numérotés, et les constats déjà trouvés | De nouveaux constats avec fichier, ligne et extrait exact | Extrait introuvable à ±3 lignes : constat rejeté. Doublon : supprimé |
 | **Rédacteur** | 1 par rapport | Les constats vérifiés (ID, sévérité, titre, emplacement, problème) | Synthèse et priorités commentées | Les chiffres viennent du code. Un ID inventé fait rejeter la réponse. Les critiques sont toujours en tête |
 
 L'enquêteur est actif par défaut avec un modèle fort (`claude-cli`, `codex-cli`). Avec le petit modèle local, le pipeline s'appuie sur les scanners et le juge, qui est conçu pour lui : une question courte, une réponse JSON minuscule. Sur `audit-finale`, `qwen3.5:4b` confirme 25 candidats réels sur 27 et rejette 4 faux positifs piégés sur 4.
+
+### Le workflow de chaque axe
+
+Les trois axes suivent le même pipeline. Ce qui change d'un axe à l'autre : le scanner, les consignes des agents (ajoutées au préambule commun du juge et de l'enquêteur) et les fichiers que lit l'enquêteur. Un candidat **certain** (fait vérifiable sans interprétation) devient un constat sans passer par le juge. Avec `AUDIT_LLM=aucun`, il n'y a ni juge ni enquêteur ni rédacteur : les candidats sont rapportés tels quels.
+
+#### Accessibilité
+
+```mermaid
+flowchart TD
+    D[("Dépôt audité<br/>lecture seule, jamais exécuté")] --> I["1 · Inventaire<br/>inventaire.py"]
+    subgraph SC["2 · Scanner accessibilité · axes/accessibilite.py"]
+        S1["Gabarits HTML, EJS, JSX, Vue…<br/>parseur HTML : images sans alt, champs sans label,<br/>lang, zoom bloqué, titres, clavier, liens vides"]
+        S2["Feuilles CSS<br/>contrastes calculés (4.5:1 et 3:1), focus masqué"]
+    end
+    I --> S1
+    I --> S2
+    S1 --> C{"Candidat certain ?"}
+    S2 --> C
+    C -- "oui : lang manquant, zoom bloqué" --> V
+    C -- non --> J["3 · Agent juge<br/>préambule commun + consigne accessibilité<br/>1 appel par candidat"]
+    J -- "à corriger : non" --> X1["Écarté"]
+    J -- "à corriger : oui" --> V
+    I --> E["4 · Agent enquêteur accessibilité<br/>actif par défaut avec un modèle fort<br/>lit les gabarits et feuilles CSS"]
+    E --> A{"5 · Extrait trouvé<br/>à ±3 lignes ?"}
+    A -- non --> X2["Rejeté"]
+    A -- oui --> V["5 · Vérification<br/>doublons, regroupement par règle"]
+    V --> R["6 · Agent rédacteur<br/>synthèse et priorités, tous axes"]
+    R --> O[["RAPPORT.md · constats.json · trace.jsonl"]]
+```
+
+#### Sécurité
+
+```mermaid
+flowchart TD
+    D[("Dépôt audité<br/>lecture seule, jamais exécuté")] --> I["1 · Inventaire<br/>inventaire.py"]
+    subgraph SC["2 · Scanner sécurité · axes/securite.py"]
+        S1["Secrets<br/>gitleaks s'il est installé, sinon regex<br/>fichiers sensibles, .env hors .gitignore"]
+        S2["Code<br/>injections SQL et de commandes, XSS,<br/>chemins de fichiers issus de l'entrée,<br/>CORS ouvert, cookies, debug, hachage faible"]
+        S3["Dépendances et configuration<br/>npm audit s'il est installé, sinon table de versions,<br/>paquets abandonnés, versions non figées, Docker root"]
+    end
+    I --> S1
+    I --> S2
+    I --> S3
+    S1 --> C{"Candidat certain ?"}
+    S2 --> C
+    S3 --> C
+    C -- "oui : fichier sensible, version non figée,<br/>dépendance abandonnée…" --> V
+    C -- non --> J["3 · Agent juge<br/>préambule commun + consigne sécurité<br/>1 appel par candidat"]
+    J -- "à corriger : non" --> X1["Écarté"]
+    J -- "à corriger : oui" --> V
+    I --> E["4 · Agent enquêteur sécurité<br/>actif par défaut avec un modèle fort<br/>lit le code, les configurations, Dockerfile, package.json<br/>route sans auth, IDOR…"]
+    E --> A{"5 · Extrait trouvé<br/>à ±3 lignes ?"}
+    A -- non --> X2["Rejeté"]
+    A -- oui --> V["5 · Vérification<br/>doublons, regroupement par règle"]
+    V --> R["6 · Agent rédacteur<br/>synthèse et priorités, tous axes"]
+    R --> O[["RAPPORT.md · constats.json · trace.jsonl"]]
+```
+
+#### Green IT
+
+```mermaid
+flowchart TD
+    D[("Dépôt audité<br/>lecture seule, jamais exécuté")] --> I["1 · Inventaire<br/>inventaire.py"]
+    subgraph SC["2 · Scanner green IT · axes/greenit.py · 26 règles RGESN"]
+        S1["Médias<br/>en-têtes PNG, JPEG, GIF, WebP : poids, format,<br/>dimensions réelles, assets inutilisés, polices"]
+        S2["Pages<br/>poids et nombre de requêtes, lazy loading,<br/>lecture auto, scripts bloquants, services tiers"]
+        S3["Code front et back<br/>polling, requête à chaque frappe, requêtes en boucle,<br/>SELECT sans limite, écouteurs coûteux, appels IA"]
+        S4["Serveur et dépendances<br/>compression, cache, sessions,<br/>dépendances lourdes ou inutilisées, dossiers générés"]
+    end
+    I --> S1
+    I --> S2
+    I --> S3
+    I --> S4
+    S1 --> C{"Candidat certain ?"}
+    S2 --> C
+    S3 --> C
+    S4 --> C
+    C -- "oui : mesures faites par le code<br/>poids, dimensions, dépendance jamais importée…" --> V
+    C -- non --> J["3 · Agent juge<br/>préambule commun + consigne green IT<br/>1 appel par candidat"]
+    J -- "à corriger : non" --> X1["Écarté"]
+    J -- "à corriger : oui" --> V
+    I -- "si modèle fort" --> P["Répartition des fichiers<br/>extension, dossier, scripts chargés par les pages, contenu"]
+    P --> EF["4 · Enquêteur green IT front<br/>pages, gabarits, CSS, JS client :<br/>ressources inutiles, composants masqués,<br/>données redemandées, écouteurs et calculs coûteux"]
+    P --> EB["4 · Enquêteur green IT back<br/>routes, données, configuration :<br/>N+1, API externe sans cache, lectures complètes,<br/>index manquant, données sans durée limite"]
+    EF --> A{"5 · Extrait trouvé<br/>à ±3 lignes ?"}
+    EB --> A
+    A -- non --> X2["Rejeté"]
+    A -- oui --> V["5 · Vérification<br/>doublons, regroupement par règle"]
+    V --> R["6 · Agent rédacteur<br/>synthèse et priorités, tous axes"]
+    R --> O[["RAPPORT.md · constats.json · trace.jsonl"]]
+```
 
 ### Nos choix, et pourquoi
 
