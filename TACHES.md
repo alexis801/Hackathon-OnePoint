@@ -47,9 +47,10 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 ## P3 · Green IT · TODO(prénom)
 
 **En cours**
--
+- [12h55] Règles 1 à 3 : images (poids, format), dépendances (lourdes, jamais importées), cache et compression
 
 **Fait**
+- [12h55] Squelette du module : `AXE`, `trouver_candidats` (registre `REGLES` isolé par try/except), `CONSIGNE_JUGE`, `CONSIGNE_ENQUETEUR`, helpers `_candidat`, `_lire`, `_taille_lisible` ; 11 tests (`auditeur/axes/greenit.py`, `tests/test_greenit.py`)
 - Règles green IT alignées sur le RGESN 2024 : skill `audit-greenit` mise à jour (références RGESN, cache et compression, requêtes à chaque frappe, lecture automatique, défilement infini, bonus) (`.claude/skills/audit-greenit/SKILL.md`)
 - **Pour info P4** : colonne Green IT modifiée dans les tableaux « Ce que l'on vérifie » et « Règles par ordre de priorité » (`README.md`). Les dossiers générés passent en bonus, cache et compression deviennent la règle 3.
 
