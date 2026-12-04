@@ -21,9 +21,9 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent
 sys.path.insert(0, str(RACINE))
 
-from auditeur.inventaire import Inventaire  # noqa: E402
-from auditeur.masquage import masquer  # noqa: E402
-from auditeur.verification import normaliser  # noqa: E402
+from auditor.inventaire import Inventaire  # noqa: E402
+from auditor.masquage import masquer  # noqa: E402
+from auditor.verification import normaliser  # noqa: E402
 
 OK, KO, ATTENTION = "✅", "❌", "⚠️ "
 

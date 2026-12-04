@@ -72,7 +72,7 @@ Sorties dans `rapports/<nom-du-depot>/` :
 | Fichier | Contenu |
 | --- | --- |
 | `RAPPORT.md` | Le rapport : synthèse, tableau axe × sévérité, priorités, constats par axe, méthode, échelle de sévérité |
-| `constats.json` | Les mêmes constats, au format machine (schéma `Constat` de `auditeur/contrat.py`) |
+| `constats.json` | Les mêmes constats, au format machine (schéma `Constat` de `auditor/contrat.py`) |
 | `trace.jsonl` | Un événement par ligne : étapes, chaque appel au modèle (durée, succès), faux positifs écartés, constats rejetés |
 
 ### Outils d'IA et modèles
@@ -92,15 +92,15 @@ Les réponses sont mises en cache dans `.cache/llm/` : relancer un audit identiq
 | Fichier | Rôle |
 | --- | --- |
 | `audit.py` | Point d'entrée en ligne de commande |
-| `auditeur/contrat.py` | Modèles de données partagés (pydantic), traduction de `docs/CONTRAT.md` |
-| `auditeur/inventaire.py` | Étape 1 : fichiers texte filtrés, assets et tailles, manifestes, dossiers générés |
-| `auditeur/axes/*.py` | Étape 2 : un scanner par axe, et les consignes de ses agents |
-| `auditeur/juge.py` | Étape 3 : un agent par candidat, réponse `Verdict` |
-| `auditeur/enqueteur.py` | Étape 4 : passe optionnelle sur les fichiers de chaque axe |
-| `auditeur/verification.py` | Étape 5 : anti-hallucination, doublons, regroupement |
-| `auditeur/rapport.py` | Étape 6 : `RAPPORT.md` et `constats.json` |
-| `auditeur/llm/` | Client LLM unique : backends, extraction et validation du JSON, relances, cache |
-| `auditeur/masquage.py` | Masque les secrets avant tout envoi à un modèle et dans les rapports |
+| `auditor/contrat.py` | Modèles de données partagés (pydantic), traduction de `docs/CONTRAT.md` |
+| `auditor/inventaire.py` | Étape 1 : fichiers texte filtrés, assets et tailles, manifestes, dossiers générés |
+| `auditor/axes/*.py` | Étape 2 : un scanner par axe, et les consignes de ses agents |
+| `auditor/juge.py` | Étape 3 : un agent par candidat, réponse `Verdict` |
+| `auditor/enqueteur.py` | Étape 4 : passe optionnelle sur les fichiers de chaque axe |
+| `auditor/verification.py` | Étape 5 : anti-hallucination, doublons, regroupement |
+| `auditor/rapport.py` | Étape 6 : `RAPPORT.md` et `constats.json` |
+| `auditor/llm/` | Client LLM unique : backends, extraction et validation du JSON, relances, cache |
+| `auditor/masquage.py` | Masque les secrets avant tout envoi à un modèle et dans les rapports |
 | `verifier_rapport.py` | Contrôle des emplacements cités par un rapport |
 
 ## Ce que l'on vérifie
