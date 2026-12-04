@@ -359,6 +359,22 @@ def test_rapport_avec_redaction_garde_les_chiffres_du_code(tmp_path, monkeypatch
         return reponse_juge_json()
 
     md, _, _ = lancer(tmp_path, monkeypatch, modules, backend="ollama", reponses=repondre)
-    assert "L'accessibilité est le point faible" in md
+    assert "> L'accessibilité est le point faible" in md
     assert "**1 constats** (1 emplacements)" in md       # chiffres calculés par le code
     assert "1. [A11Y-001](#" in md and "agent rédacteur" in md
+
+
+def test_redacteur_texte_neutralise():
+    from auditor import redacteur
+    synthese = ("Bilan sérieux.\n\n## Faux titre <img src=x onerror=alert(1)> [clic](https://piege.example) "
+                "pour le dépôt (sec-001).")
+    brancher([redaction_json(["SEC-001"], synthese=synthese)])
+    r = redacteur.rediger(_constats_numerotes())
+    assert "\n" not in r.synthese and "<img" not in r.synthese and "https://" not in r.synthese
+    assert "clic" in r.synthese
+
+
+def test_redacteur_id_invente_a_quatre_chiffres_rejete():
+    from auditor import redacteur
+    brancher([redaction_json(["SEC-001"], synthese="Le pire est SEC-0042, à corriger avant tout le reste du dépôt.")])
+    assert redacteur.rediger(_constats_numerotes()) is None

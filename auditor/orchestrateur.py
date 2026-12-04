@@ -96,6 +96,9 @@ def auditer(
     auto = avec_enqueteur is None
     if auto:  # par défaut : l'enquêteur tourne avec un modèle fort, pas avec un petit modèle local
         avec_enqueteur = cfg.fort
+        if avec_enqueteur:
+            print(f"Attention : l'enquêteur envoie les fichiers source du dépôt (secrets masqués) à {cfg.description}. "
+                  "--sans-enqueteur pour ne pas le faire.")
     trace().evenement("debut", depot=inv.nom, axes=axes, backend=cfg.description, enqueteur=avec_enqueteur)
 
     # 1. Inventaire

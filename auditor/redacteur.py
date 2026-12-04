@@ -39,7 +39,18 @@ class Redaction(BaseModel):
     priorites: list[Priorite]
 
 
-_ID = re.compile(r"\b(?:A11Y|SEC|GREEN)-\d{3}\b")
+_ID = re.compile(r"\b(?:A11Y|SEC|GREEN)-\d+\b", re.I)
+MAX_SYNTHESE = 1500
+MAX_RAISON = 300
+
+
+def nettoyer(texte: str, limite: int) -> str:
+    """Texte d'agent rendu sans risque dans le Markdown : une seule ligne, sans HTML ni lien, longueur bornée."""
+    texte = re.sub(r"[\x00-\x1f\x7f]+", " ", texte)              # retours à la ligne, caractères de contrôle
+    texte = texte.replace("<", "&lt;").replace(">", "&gt;")       # pas de HTML (balises, commentaires, images)
+    texte = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", texte)        # pas de lien ni d'image Markdown
+    texte = re.sub(r"\s{2,}", " ", texte).strip()
+    return texte if len(texte) <= limite else texte[: limite - 1] + "…"
 
 
 def message(constats: list[Constat]) -> str:
@@ -63,7 +74,8 @@ def rediger(constats: list[Constat]) -> Redaction | None:
         trace().evenement("redacteur_echec", erreur=str(e)[:300])
         return None
 
-    inventes = (set(_ID.findall(r.synthese)) | {p.id.strip() for p in r.priorites}) - ids
+    cites = {i.upper() for i in _ID.findall(r.synthese)} | {p.id.strip().upper() for p in r.priorites}
+    inventes = cites - ids
     if inventes or len(r.synthese.strip()) < 40:
         trace().compter("rejets_redacteur")
         trace().evenement("rejet_redacteur", ids_inventes=sorted(inventes), longueur=len(r.synthese))
@@ -73,16 +85,16 @@ def rediger(constats: list[Constat]) -> Redaction | None:
     vus: set[str] = set()
     priorites: list[Priorite] = []
     for p in r.priorites:
-        pid = p.id.strip()
+        pid = p.id.strip().upper()
         if pid not in vus:
             vus.add(pid)
-            priorites.append(Priorite(id=pid, raison=masquer(p.raison.strip())))
+            priorites.append(Priorite(id=pid, raison=nettoyer(masquer(p.raison), MAX_RAISON)))
     priorites = priorites[:MAX_PRIORITES]
     for c in constats:
         if c.severite == "critique" and c.id not in {p.id for p in priorites}:
-            priorites.append(Priorite(id=c.id, raison=masquer(c.probleme.strip())))
+            priorites.append(Priorite(id=c.id, raison=nettoyer(masquer(c.probleme), MAX_RAISON)))
     # Les critiques d'abord ; à sévérité égale, l'ordre choisi par l'agent est gardé (tri stable).
     severite = {c.id: SEVERITES.index(c.severite) for c in constats}
     priorites.sort(key=lambda p: severite[p.id])
     trace().evenement("redacteur", priorites=[p.id for p in priorites])
-    return Redaction(synthese=masquer(r.synthese.strip()), priorites=priorites)
+    return Redaction(synthese=nettoyer(masquer(r.synthese), MAX_SYNTHESE), priorites=priorites)

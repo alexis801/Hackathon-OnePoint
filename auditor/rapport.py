@@ -219,7 +219,8 @@ def rendre(constats: list[Constat], bilan: Bilan) -> str:
         "",
     ]
     if bilan.redaction is not None:
-        md += [bilan.redaction.synthese, "", _chiffres(constats)]
+        md += [_chiffres(constats), "", f"> {bilan.redaction.synthese}", ">",
+               "> <sub>Rédigé par l'agent rédacteur à partir des constats vérifiés ; chiffres calculés par le code.</sub>"]
     else:
         md.append(_phrases_synthese(constats, bilan))
     md += [
