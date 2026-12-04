@@ -24,8 +24,8 @@ from itertools import accumulate
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterator, NamedTuple
 
-from auditeur.contrat import Axe, Candidat, Inventaire, ResultatScan
-from auditeur.masquage import masquer, masquer_valeur
+from auditor.contrat import Axe, Candidat, Inventaire, ResultatScan
+from auditor.masquage import masquer, masquer_valeur
 
 AXE: Axe = "securite"
 SOURCE = "scanner:securite"

@@ -24,8 +24,8 @@ from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterator, NamedTuple
 
-from auditeur.contrat import Axe, Candidat, Inventaire, ResultatScan
-from auditeur.masquage import masquer
+from auditor.contrat import Axe, Candidat, Inventaire, ResultatScan
+from auditor.masquage import masquer
 
 AXE: Axe = "greenit"
 SOURCE = "scanner:greenit"

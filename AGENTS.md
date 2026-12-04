@@ -32,11 +32,11 @@ Tant que P4 n'a pas poussé le squelette, ces commandes n'existent pas encore : 
 
 | Rôle | Responsable | Dossiers et fichiers |
 | --- | --- | --- |
-| P1 · Accessibilité | TODO | `auditeur/axes/accessibilite.py`, `tests/test_accessibilite.py`, `tests/fixtures/a11y-*/` · `.claude/skills/audit-accessibilite/` |
-| P2 · Sécurité | TODO | `auditeur/axes/securite.py`, `tests/test_securite.py`, `tests/fixtures/sec-*/` · `.claude/skills/audit-securite/` |
-| P3 · Green IT | TODO | `auditeur/axes/greenit.py`, `tests/test_greenit.py`, `tests/fixtures/green-*/` · `.claude/skills/audit-greenit/` |
-| P4 · Intégration | TODO | `audit.py`, `requirements.txt`, `.gitignore`, `auditeur/` (sauf `axes/`), `rapports/`, `README.md`, `AGENTS.md` |
-| Toute l'équipe | les 4 | `docs/CONTRAT.md` (figé), `auditeur/contrat.py` (écrit par P4, figé), `.claude/skills/format-rapport/` |
+| P1 · Accessibilité | TODO | `auditor/axes/accessibilite.py`, `tests/test_accessibilite.py`, `tests/fixtures/a11y-*/` · `.claude/skills/audit-accessibilite/` |
+| P2 · Sécurité | TODO | `auditor/axes/securite.py`, `tests/test_securite.py`, `tests/fixtures/sec-*/` · `.claude/skills/audit-securite/` |
+| P3 · Green IT | TODO | `auditor/axes/greenit.py`, `tests/test_greenit.py`, `tests/fixtures/green-*/` · `.claude/skills/audit-greenit/` |
+| P4 · Intégration | TODO | `audit.py`, `requirements.txt`, `.gitignore`, `auditor/` (sauf `axes/`), `rapports/`, `README.md`, `AGENTS.md` |
+| Toute l'équipe | les 4 | `docs/CONTRAT.md` (figé), `auditor/contrat.py` (écrit par P4, figé), `.claude/skills/format-rapport/` |
 
 ## Documents de référence
 

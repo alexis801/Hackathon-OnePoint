@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import re
 
-from auditeur.contrat import SEVERITES, Constat, Emplacement
-from auditeur.inventaire import Inventaire
-from auditeur.masquage import masquer
-from auditeur.trace import trace
+from auditor.contrat import SEVERITES, Constat, Emplacement
+from auditor.inventaire import Inventaire
+from auditor.masquage import masquer
+from auditor.trace import trace
 
 TOLERANCE_LIGNE = 3  # l'extrait peut être à ±3 lignes de la ligne citée
 TOLERANCE_DOUBLON = 2  # même fichier, ligne à ±2, même axe = doublon

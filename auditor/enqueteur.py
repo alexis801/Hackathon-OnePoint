@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from auditeur import llm
-from auditeur.contrat import Constat, ConstatEnqueteur, RapportEnqueteur
-from auditeur.inventaire import Inventaire
-from auditeur.masquage import masquer
-from auditeur.trace import trace
+from auditor import llm
+from auditor.contrat import Constat, ConstatEnqueteur, RapportEnqueteur
+from auditor.inventaire import Inventaire
+from auditor.masquage import masquer
+from auditor.trace import trace
 
 TAILLE_LOT = 60_000
 

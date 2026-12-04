@@ -4,7 +4,7 @@ Ce document définit **ce que chaque module reçoit et renvoie**. Tant qu'il est
 
 > **Statut : FIGÉ** (validé à 4, 11h00).
 > Une fois figé, toute modification se décide à 4 (voir la règle d'or n°2 dans `AGENTS.md`).
-> La source de vérité du code est `auditeur/contrat.py` (modèles pydantic), écrit par P4 à partir de ce document. En cas d'écart, **ce document fait foi** et `contrat.py` est corrigé.
+> La source de vérité du code est `auditor/contrat.py` (modèles pydantic), écrit par P4 à partir de ce document. En cas d'écart, **ce document fait foi** et `contrat.py` est corrigé.
 
 ## Principes de conception (décidés)
 
@@ -28,7 +28,7 @@ Ce document définit **ce que chaque module reçoit et renvoie**. Tant qu'il est
 ```
 audit.py                         # point d'entrée CLI                         P4
 requirements.txt                 # pydantic, pytest                           P4
-auditeur/
+auditor/
   contrat.py                     # modèles pydantic de ce document            P4 (figé)
   inventaire.py                  # étape 1 : explorer le dépôt                P4
   llm/                           # client LLM + backends + cache              P4
@@ -82,7 +82,7 @@ Réponses aux questions du brouillon :
 
 ## 2. Interface d'un module d'axe
 
-Chaque fichier `auditeur/axes/<axe>.py` expose **exactement** :
+Chaque fichier `auditor/axes/<axe>.py` expose **exactement** :
 
 ```python
 AXE: Axe = "securite"
@@ -143,7 +143,7 @@ Volontairement minuscule pour qwen 4B. Le juge ne renvoie **ni fichier, ni ligne
 
 ## 4. Client LLM
 
-Une seule fonction utilisée par tout le monde (`auditeur/llm/__init__.py`) :
+Une seule fonction utilisée par tout le monde (`auditor/llm/__init__.py`) :
 
 ```python
 def demander(consigne: str, message: str, modele: type[T]) -> T:
