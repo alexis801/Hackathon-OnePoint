@@ -85,15 +85,28 @@ def _completer_avec_reessais(backend: Backend, consigne: str, message: str, sche
             time.sleep(pauses.pop(0))
 
 
-def demander(consigne: str, message: str, modele: type[T], regle: str = "", etape: str = "") -> T:
+def _reordonner(schema: dict, ordre: list[str] | None) -> dict:
+    """Change l'ordre des champs demandés (les petits modèles décident mieux après avoir expliqué)."""
+    if not ordre or "properties" not in schema:
+        return schema
+    props = schema["properties"]
+    nouvelles = {k: props[k] for k in ordre if k in props} | {k: v for k, v in props.items() if k not in ordre}
+    return {**schema, "properties": nouvelles, "required": [k for k in nouvelles if k in schema.get("required", [])]}
+
+
+def demander(
+    consigne: str, message: str, modele: type[T], regle: str = "", etape: str = "",
+    ordre_champs: list[str] | None = None,
+) -> T:
     """Envoie la consigne (rôle système) et le message, extrait le JSON et le valide avec pydantic.
 
     Relance une fois en renvoyant l'erreur de validation exacte. Lève ErreurLLM si c'est impossible.
-    `regle` et `etape` servent seulement à la trace.
+    `regle` et `etape` servent seulement à la trace. `ordre_champs` change l'ordre des champs du schéma
+    envoyé au modèle (la validation pydantic, elle, ne dépend pas de l'ordre).
     """
     cfg = config()
     backend = _backend_courant()
-    schema = modele.model_json_schema()
+    schema = _reordonner(modele.model_json_schema(), ordre_champs)
     consigne_finale = _consigne_complete(consigne, schema)
     cle = _cle_cache(cfg, consigne_finale, message)
     fichier_cache = DOSSIER_CACHE / f"{cle}.json"

@@ -93,5 +93,22 @@ def regrouper(constats: list[Constat]) -> list[Constat]:
                 if cle not in vus:
                     vus.add(cle)
                     emplacements.append(e)
-        resultat.append(tete.model_copy(update={"emplacements": emplacements, "preuve": masquer(tete.preuve)}))
+        resultat.append(tete.model_copy(update={"emplacements": emplacements, "preuve": _preuve_groupe(membres)}))
     return resultat
+
+
+def _preuve_groupe(membres: list[Constat]) -> str:
+    """Une preuve par emplacement quand elles diffèrent (5 au plus), sinon la preuve commune."""
+    preuves: list[tuple[str, str]] = []
+    for c in membres:
+        for e in c.emplacements:
+            lieu = f"{e.fichier}:{e.ligne}" if e.ligne else e.fichier
+            if c.preuve.strip() and all(lieu != l for l, _ in preuves):
+                preuves.append((lieu, c.preuve.strip()))
+    distinctes = {p for _, p in preuves}
+    if len(distinctes) <= 1:
+        return masquer(membres[0].preuve)
+    lignes = [f"{lieu} : {p.splitlines()[0][:200]}" for lieu, p in preuves[:5]]
+    if len(preuves) > 5:
+        lignes.append(f"… + {len(preuves) - 5} autres")
+    return masquer("\n".join(lignes))
