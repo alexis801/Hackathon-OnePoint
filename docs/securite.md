@@ -599,11 +599,12 @@ AUDIT_LLM=aucun python audit.py <dépôt> --axes securite
 
 | Fichier | Rôle |
 | --- | --- |
-| `main.py` | CLI ; ajoute la racine au `sys.path`, configure le modèle, installe la trace, écrit `agent-juge.json` puis, toujours, `agent-enqueteur.json` |
-| `agent/schemas.py` | Enveloppe commune (`Finding` identique à l'accessibilité), `SecurityMapping`, table `SEVERITES` |
+| `main.py` | CLI ; ajoute la racine au `sys.path`, configure le modèle, installe la trace, écrit `agent-juge.json`, puis, toujours, `agent-enqueteur.json` et `agent-conformite.json` ; `controler_conformite` lève `RuntimeError` si la conformité crée un finding ou cite un id inconnu |
+| `agent/schemas.py` | Enveloppe commune (`Finding` identique à l'accessibilité), `SecurityMapping`, `ReponseConformite` (réponse du modèle, sans `finding_id`), table `SEVERITES` |
+| `agent/referentiels.py` | `CORRESPONDANCES` (règle → OWASP, CWE, Cheat Sheet, justification ; même contenu que [`securite-owasp.md`](securite-owasp.md)), listes fermées `OWASP_TOP10_2021` et `CHEAT_SHEETS`, validateurs `owasp_valide`, `cwe_valide`, `cheat_sheet_valide` |
 | `agent/project.py` | `construire_inventaire(chemin)` : `Inventaire.depuis`, refuse un dossier inexistant |
 | `agent/llm.py` | Façade sur `auditor.llm` : `configurer()`, `sans_modele()` ; tous les backends de `AUDIT_LLM` |
-| `agent/agents.py` | `agent_juge(inv, projet, paralleles)` et `agent_enqueteur(inv, projet, constats_juge, actif)` → `ResultatAgent(rapport, constats, regles)` ; conversion `Constat` → `Finding` commune aux deux |
+| `agent/agents.py` | `agent_juge(inv, projet, paralleles)` et `agent_enqueteur(inv, projet, constats_juge, actif)` → `ResultatAgent(rapport, constats, regles)` ; conversion `Constat` → `Finding` commune aux deux ; `agent_conformite(juge, enqueteur, projet)` → `AuditReport` |
 
 Agent juge : `orchestrateur.scanner("securite", …)` (verifications → `manual_checks`, limites → `limitations`), puis `juge.juger` sur les candidats non certains avec `CONSIGNE_JUGE`. Les ids sont `SEC-JUGE-001`, `SEC-JUGE-002`… ; `regles` garde la correspondance id → `sec.*` pour l'agent conformité, puisque `Finding` n'a pas de champ règle.
 
@@ -620,7 +621,7 @@ Agent juge : `orchestrateur.scanner("securite", …)` (verifications → `manual
 | Échec du modèle (`jugement="outil"`) ou `AUDIT_LLM=aucun` | `automated` | `low` |
 | Constat de l'enquêteur vérifié par le code | `manual` | `medium` |
 
-`code_evidence`, `explanation` et `recommendation` repassent par `auditor.masquage.masquer`. Sans modèle, `limitations` contient « aucun modèle configuré : candidats non jugés, faux positifs possibles ». L'agent conformité est à venir.
+`code_evidence`, `explanation` et `recommendation` repassent par `auditor.masquage.masquer`. Sans modèle, `limitations` contient « aucun modèle configuré : candidats non jugés, faux positifs possibles ».
 
 Agent enquêteur (`--enqueteur`, désactivé par défaut même avec un modèle fort) : suit l'étape 4 de `auditor/orchestrateur.py`. `enqueteur.enqueter("securite", inv, CONSIGNE_ENQUETEUR, constats_juge, module)` envoie les fichiers source (numérotés, secrets masqués, lots de 60 000 caractères) au modèle avec un avertissement ; puis `verification.verifier_enqueteur(proposes, constats_juge, inv)`, obligatoire, rejette tout extrait absent de la ligne citée (±3) et tout doublon d'un constat du juge (même fichier, ±2 lignes). Les constats gardés deviennent `SEC-ENQ-001`, `SEC-ENQ-002`… (`verification="manual"`, `confidence="medium"`, textes masqués) et `regles` garde id → `sec.*` (ex. `sec.idor`).
 
@@ -632,6 +633,17 @@ Agent enquêteur (`--enqueteur`, désactivé par défaut même avec un modèle f
 | Toujours, avec un modèle | vérifiés | `N constat(s) proposé(s) par l'enquêteur, G gardé(s), R rejeté(s) (I extrait(s) introuvable(s) à la ligne citée, D doublon(s) du juge)`, à partir des compteurs `rejets_enqueteur` / `doublons_enqueteur` de la trace |
 | Lot en échec (`ErreurLLM`) | les autres lots | `K lot(s) de fichiers non analysé(s) : échec du modèle` |
 | Erreur imprévue | `[]` | `enquêteur interrompu : …` (masqué) |
+
+Agent conformité : `agent_conformite(juge, enqueteur, projet)` renvoie un `AuditReport` avec `agent="conformite"`, `findings=[]` et exactement une `SecurityMapping` par finding des deux rapports (règle lue dans `ResultatAgent.regles`).
+
+| Règle du finding | `owasp_top10`, `cwe`, `cheat_sheet` | `mapping_confidence` | `manual_checks` |
+| --- | --- | --- | --- |
+| Dans `CORRESPONDANCES` (les 15 règles du scanner) | ceux de la table, sans appel au modèle | `high` | — |
+| Hors table, réponse du modèle valide | ceux du modèle | `medium` au plus (`low` s'il le dit ou sans catégorie OWASP) | pour chaque valeur `null` |
+| Hors table, une valeur hors liste fermée | cette valeur → `null` | `low` | « Vérifier la catégorie OWASP / la CWE / la fiche OWASP Cheat Sheet de SEC-ENQ-NNN » |
+| Hors table, `AUDIT_LLM=aucun` ou `ErreurLLM` | `null` | `low` | les trois vérifications |
+
+Un appel au modèle par finding hors table : `demander(CONSIGNE_CONFORMITE, message, ReponseConformite, regle=…, etape="conformite")`. La consigne (14 lignes) liste les 10 catégories 2021 et dit « n'invente jamais d'identifiant, `null` en cas de doute, ne crée aucun finding » ; le message ne contient que la règle, le titre, l'explication et l'extrait, masqués. Validation : `owasp_top10` dans `OWASP_TOP10_2021` (variantes `A03:2021-Injection` et code seul normalisées, code et libellé discordants refusés), `cwe` conforme à `^CWE-\d+$`, `cheat_sheet` dans `CHEAT_SHEETS`. `limitations` : analyse statique, références incertaines à `null`, nombre de correspondances laissées à `null` (sans modèle, échec) et de références refusées.
 
 ```bash
 AUDIT_LLM=aucun python agents/security/main.py tests/fixtures/sec-secret-en-dur --sortie /tmp/sec
