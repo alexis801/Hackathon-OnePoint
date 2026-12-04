@@ -462,3 +462,69 @@ def test_noms_pypi_differents_du_module(tmp_path):
     )
     (tmp_path / "main.py").write_text("from googleapiclient.discovery import build\nimport bs4\n", encoding="utf-8")
     assert par_regle(scanner(tmp_path), "green.dependance-inutilisee") == []
+
+
+# --- Cas relevés sur audit-finale : chemins dynamiques, appels indirects, composants masqués -----
+
+
+@pytest.fixture
+def depot_indirect(tmp_path) -> Path:
+    depot = copier("green-indirect", tmp_path)
+    for i, taille in enumerate((900 * Ko, 1200 * Ko), 1):
+        ecrire_png(depot / f"public/img/avatars/membre-{i}.png", 700, 700, taille)
+    return depot
+
+
+def test_asset_cite_par_chemin_dynamique(depot_indirect):
+    res = scanner(depot_indirect)
+    assert par_regle(res, "green.asset-inutilise") == []  # `avatars/<%= m.avatar %>` les utilise
+    assert {c.fichier for c in par_regle(res, "green.image-lourde")} == {
+        "public/img/avatars/membre-1.png", "public/img/avatars/membre-2.png",
+    }
+
+
+def test_image_surdimensionnee_chemin_dynamique(depot_indirect):
+    surdim = par_regle(scanner(depot_indirect), "green.image-surdimensionnee")
+    assert [(c.fichier, c.ligne) for c in surdim] == [("views/liste.ejs", 11)]
+    assert "2 images" in surdim[0].indice and "700 px de large pour 48 px" in surdim[0].indice
+
+
+def test_requete_boucle_via_fonction_mais_pas_au_clic(depot_indirect):
+    res = scanner(depot_indirect)
+    boucles = par_regle(res, "green.requete-boucle")
+    assert [(c.fichier, c.ligne) for c in boucles] == [("routes/trajets.js", 11)]
+    assert "geocoder" in boucles[0].indice
+
+
+def test_select_etoile_prefixe_et_cle_unique(depot_indirect):
+    select = par_regle(scanner(depot_indirect), "green.select-sans-limite")
+    assert [(c.fichier, c.ligne) for c in select] == [("routes/trajets.js", 10)]  # pas la lecture par e-mail
+
+
+def test_font_awesome_pour_deux_icones(depot_indirect):
+    lourdes = par_regle(scanner(depot_indirect), "green.dependance-lourde")
+    fa = [c for c in lourdes if "Font Awesome" in c.indice]
+    assert [(c.fichier, c.ligne) for c in fa] == [("views/liste.ejs", 4)]
+    assert "2 icône(s)" in fa[0].indice and "non minifiée" not in fa[0].indice
+
+
+def test_composant_masque(depot_indirect):
+    masque = par_regle(scanner(depot_indirect), "green.composant-masque")
+    assert [(c.fichier, c.ligne) for c in masque] == [("public/js/carte.js", 1)]
+    assert ".carte" in masque[0].indice
+
+
+def test_session_systematique(depot_indirect):
+    sessions = par_regle(scanner(depot_indirect), "green.session-systematique")
+    assert [(c.fichier, c.ligne) for c in sessions] == [("server.js", 8)]
+    assert "resave" in sessions[0].indice
+
+
+def test_petites_images_sans_lazy_ignorees(tmp_path):
+    (tmp_path / "index.html").write_text(
+        '<img src="logo.svg">\n<img src="vague.svg">\n<img src="photo.jpg">\n', encoding="utf-8"
+    )
+    (tmp_path / "logo.svg").write_text("<svg/>", encoding="utf-8")
+    (tmp_path / "vague.svg").write_text("<svg/>", encoding="utf-8")
+    ecrire_binaire(tmp_path / "photo.jpg", 80 * Ko, b"\xff\xd8")
+    assert emplacements(scanner(tmp_path), "green.lazy-loading") == {("index.html", 3)}

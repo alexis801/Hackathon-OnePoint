@@ -7,8 +7,10 @@ Ce journal suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 ### Axe green IT (P3)
 
 - Ajouté : module `auditeur/axes/greenit.py` (registre `REGLES` isolé par `try/except`, helpers `_candidat`, analyse HTML par `html.parser`, lecture des en-têtes PNG/JPEG/GIF/BMP, analyse légère du JavaScript), documenté dans `docs/greenit.md`.
-- Ajouté : 24 règles alignées sur le RGESN 2024 : médias lourds, inutilisés ou mal formatés, images surdimensionnées, dépendances inutilisées ou lourdes, compression et cache absents, polling, requêtes à chaque frappe ou dans une boucle, `SELECT *` sans limite, polices, services tiers, scripts bloquants, lecture automatique, défilement infini, lazy loading, écouteurs coûteux, capteurs, dossiers générés, poids par page, appels à des modèles d'IA.
+- Ajouté : 26 règles alignées sur le RGESN 2024 : médias lourds, inutilisés ou mal formatés, images surdimensionnées, dépendances inutilisées ou lourdes, compression et cache absents, polling, requêtes à chaque frappe ou dans une boucle, `SELECT *` sans limite, polices, services tiers, scripts bloquants, lecture automatique, défilement infini, lazy loading, écouteurs coûteux, capteurs, dossiers générés, poids par page, appels à des modèles d'IA.
 - Ajouté : `CONSIGNE_JUGE` (vrai problème par défaut, faux positifs listés : testée avec qwen3.5:4b) et `CONSIGNE_ENQUETEUR`.
+- Ajouté : règles `green.composant-masque` (carte ou graphique initialisé dans un élément `display: none`) et `green.session-systematique` (`saveUninitialized: true`), relevées sur `audit-finale`.
+- Modifié : les assets cités par un chemin dynamique (`avatars/<%= a %>`) ne sont plus signalés comme inutilisés, et leurs dimensions sont comparées à l'affichage ; la règle N+1 suit les fonctions appelées dans la boucle, hors gestionnaires d'événements ; `SELECT t.*` est détecté, les lectures par clé unique ignorées ; Font Awesome complet, cartes OpenStreetMap et Leaflet ajoutés ; plus de lazy loading demandé pour les images de moins de 10 Ko.
 - Ajouté : fixtures `tests/fixtures/green-*/` (dont `green-sain/`, qui ne doit produire aucun candidat) et tests sans réseau ; les médias lourds sont fabriqués par les tests au lieu d'être versionnés.
 
 ### Axe sécurité (P2)

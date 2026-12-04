@@ -266,18 +266,21 @@ def _resoudre(inv: Inventaire, depuis: str, url: str) -> str | None:
     propre = re.split(r"[?#]", url)[0].strip()
     if not propre:
         return None
-    dossier = PurePosixPath(depuis).parent
-    essais = []
-    if propre.startswith("/"):
-        racine = propre.lstrip("/")
-        essais += [racine, f"public/{racine}", f"static/{racine}", f"src/{racine}", f"assets/{racine}"]
-    else:
-        essais += [str(dossier / propre), propre, f"public/{propre}", f"static/{propre}"]
-    for essai in essais:
-        normal = _normaliser_chemin(essai)
-        if normal and (normal in inv.assets or normal in inv.fichiers):
+    for normal in _chemins_possibles(depuis, propre):
+        if normal in inv.assets or normal in inv.fichiers:
             return normal
     return None
+
+
+def _chemins_possibles(depuis: str, chemin: str) -> list[str]:
+    """Chemins du dépôt auxquels peut correspondre une URL locale (relative à la page, ou servie depuis public/…)."""
+    dossier = PurePosixPath(depuis).parent
+    if chemin.startswith("/"):
+        racine = chemin.lstrip("/")
+        essais = [racine, f"public/{racine}", f"static/{racine}", f"src/{racine}", f"assets/{racine}"]
+    else:
+        essais = [str(dossier / chemin), chemin, f"public/{chemin}", f"static/{chemin}"]
+    return [n for n in (_normaliser_chemin(e) for e in essais) if n]
 
 
 def _normaliser_chemin(chemin: str) -> str | None:
@@ -526,6 +529,18 @@ def _references_textuelles(inv: Inventaire) -> str:
     return "\n".join(morceaux)
 
 
+_MOTIF_DYNAMIQUE = r"(?:<%|\{\{|\$\{|\{|['\"`]\s*\+)"
+
+
+def _cite_dynamiquement(fichier: str, references: str) -> bool:
+    """Le dossier de l'asset est-il cité suivi d'une expression (`avatars/<%= t.avatar %>`, `"img/" + nom`) ?"""
+    dossier = PurePosixPath(fichier).parent
+    if str(dossier) == ".":
+        return False
+    fin = "/".join(dossier.parts[-2:]) if len(dossier.parts) >= 2 else dossier.name
+    return bool(re.search(rf"{re.escape(fin)}/{_MOTIF_DYNAMIQUE}", references))
+
+
 def _seuils_asset(fichier: str) -> tuple[int, int, int] | None:
     ext = _ext(fichier)
     if ext in IMAGES:
@@ -550,7 +565,7 @@ def _regle_image_lourde(inv: Inventaire, res: ResultatScan) -> None:
         nom = PurePosixPath(f).name
         info = _info_image(inv, f) if _ext(f) in IMAGES else None
         details = ", ".join(x for x in (_taille_lisible(taille), info.format if info else "", _dimensions_texte(info)) if x)
-        if nom not in references:
+        if nom not in references and not _cite_dynamiquement(f, references):
             res.candidats.append(_candidat(
                 "green.asset-inutilise", "Fichiers média lourds jamais référencés par le code", f, None,
                 "", f"{details}, cité nulle part dans le code",
@@ -655,6 +670,24 @@ def _largeurs_css(inv: Inventaire) -> dict[str, int]:
     return largeurs
 
 
+def _images_du_dossier(inv: Inventaire, page: str, src: str) -> list[str]:
+    """Images matricielles du dossier visé par un src dynamique (`/img/avatars/<%= a %>` -> img/avatars/*)."""
+    m = re.match(rf"^([^<{{$'\"`+]*/){_MOTIF_DYNAMIQUE}", src)
+    if not m:
+        return []
+    for essai in (m.group(1) + "x.png",):
+        dossier = None
+        for candidat in _chemins_possibles(page, essai):
+            parent = str(PurePosixPath(candidat).parent)
+            if any(a.startswith(parent + "/") for a in inv.assets):
+                dossier = parent
+                break
+        if dossier:
+            return sorted(a for a in inv.assets if str(PurePosixPath(a).parent) == dossier
+                          and _ext(a) in IMAGES and _ext(a) != ".svg")
+    return []
+
+
 def _regle_image_surdimensionnee(inv: Inventaire, res: ResultatScan) -> None:
     largeurs_css = _largeurs_css(inv)
     examinees = 0
@@ -662,7 +695,11 @@ def _regle_image_surdimensionnee(inv: Inventaire, res: ResultatScan) -> None:
         for b in _balises(inv, page):
             if b.nom != "img":
                 continue
-            cible = _resoudre(inv, page, b.attrs.get("src", ""))
+            src = b.attrs.get("src", "")
+            cible = _resoudre(inv, page, src)
+            groupe = [] if cible else _images_du_dossier(inv, page, src)
+            if groupe:  # src dynamique : on retient la plus large des images du dossier
+                cible = max(groupe, key=lambda f: ((_info_image(inv, f) or _InfoImage("", 0, 0, "")).largeur or 0))
             if not cible or _ext(cible) == ".svg":
                 continue
             info = _info_image(inv, cible)
@@ -680,11 +717,13 @@ def _regle_image_surdimensionnee(inv: Inventaire, res: ResultatScan) -> None:
                 affichee = min(connues) if connues else None
             if not affichee or info.largeur <= 2 * affichee or info.largeur - affichee < 200:
                 continue
-            taille = inv.taille(cible)
+            taille = max(inv.taille(f) for f in (groupe or [cible]))
+            quoi = (f"{len(groupe)} images de {PurePosixPath(cible).parent}/ (chemin dynamique), jusqu'à "
+                    if groupe else f"{cible} : ")
             res.candidats.append(_candidat(
                 "green.image-surdimensionnee", "Images bien plus grandes que leur taille d'affichage",
                 page, b.ligne, _texte_ligne(inv.lire(page), b.ligne),
-                f"{cible} : {info.largeur} px de large pour {affichee} px affichés ({_taille_lisible(taille)})",
+                f"{quoi}{info.largeur} px de large pour {affichee} px affichés (jusqu'à {_taille_lisible(taille)})",
                 "majeure" if taille > 200 * Ko else "mineure",
                 f"Redimensionner l'image à {affichee * 2} px de large au plus (×2 pour les écrans haute densité) "
                 "et proposer plusieurs tailles avec `srcset`/`sizes`.",
@@ -709,6 +748,9 @@ def _regle_lazy(inv: Inventaire, res: ResultatScan) -> None:
                 continue
             if b.nom == "img" and rang == 0:
                 continue  # la première image est souvent visible sans défiler : pas de lazy loading
+            locale = _resoudre(inv, page, b.attrs.get("src", "")) if b.nom == "img" else None
+            if locale and inv.taille(locale) < 10 * Ko:
+                continue  # petite image (pictogramme, SVG) : le gain serait négligeable
             res.candidats.append(_candidat(
                 "green.lazy-loading", "Images et iframes chargées même si elles ne sont pas affichées",
                 page, b.ligne, _texte_ligne(texte, b.ligne),
@@ -896,7 +938,36 @@ def _regle_scripts_lourds(inv: Inventaire, res: ResultatScan) -> None:
             if _est_externe(src):
                 precision += f", chargée depuis {_domaine(src)}"
             _signaler_lourde(inv, res, nom, page, b.ligne, _texte_ligne(texte, b.ligne), precision)
-    res.verifications.append("bibliothèques lourdes chargées par `<script>` (jQuery, moment, lodash, underscore, axios)")
+    _font_awesome(inv, res)
+    res.verifications.append(
+        "bibliothèques lourdes chargées par `<script>` ou `<link>` (jQuery, moment, lodash, underscore, axios, Font Awesome)"
+    )
+
+
+def _font_awesome(inv: Inventaire, res: ResultatScan) -> None:
+    """Feuille Font Awesome complète (CSS + polices de plusieurs centaines de Ko) pour quelques icônes."""
+    icones: set[str] = set()
+    for f in _fichiers_code(inv, EXTENSIONS_GABARITS + EXTENSIONS_JS):
+        icones |= set(re.findall(r"\bfa-(?!solid|regular|brands|light|thin|duotone|lg|xs|sm|xl|\dx|fw|spin|pulse)[a-z0-9-]+", inv.lire(f)))
+    for page in _gabarits(inv):
+        texte = inv.lire(page)
+        for b in _balises(inv, page):
+            href = b.attrs.get("href", "") if b.nom == "link" else ""
+            if not re.search(r"font-?awesome.*?/(?:all|fontawesome)(?:\.min)?\.css|font-awesome(?:\.min)?\.css", href, re.IGNORECASE):
+                continue
+            if len(icones) > 15:
+                continue
+            minifie = "" if ".min." in href else ", version non minifiée"
+            res.candidats.append(_candidat(
+                "green.dependance-lourde", "Bibliothèques lourdes pour quelques usages",
+                page, b.ligne, _texte_ligne(texte, b.ligne),
+                f"Font Awesome complet (~100 Ko de CSS + ~300 Ko de polices){minifie} pour {len(icones)} icône(s) : "
+                + ", ".join(sorted(icones)[:6]),
+                "majeure" if len(icones) <= 5 else "mineure",
+                "Remplacer la feuille complète par les quelques icônes utilisées en SVG inline (ou un sprite SVG) : "
+                "quelques centaines d'octets au lieu de plusieurs centaines de Ko.",
+                "RGESN 6.5",
+            ))
 
 
 # --- Règle 3 : compression et cache côté serveur ----------------------------------------------
@@ -1127,22 +1198,55 @@ def _regle_requete_boucle(inv: Inventaire, res: ResultatScan) -> None:
             for m in _MOTIF_BOUCLE_JS.finditer(texte):
                 nb += 1
                 corps, debut = _corps_boucle(texte, m)
+                corps = _sans_gestionnaires(corps)
                 r = motif_js.search(corps) if corps else None
                 if r:
                     trouves[debut + r.start()] = max(trouves.get(debut + r.start(), -1), m.start())
+                    continue
+                appel = _appel_qui_requete(texte, corps, motif_js) if corps else None
+                if appel:
+                    pos = texte.find(appel[0] + "(", debut) if debut else -1
+                    cle = pos if pos != -1 else m.start()
+                    trouves[cle] = max(trouves.get(cle, -1), m.start())
         for pos_requete, pos_boucle in sorted(set((p, b) for p, b in trouves.items())):
             ligne = _ligne_de(texte, pos_boucle)
             ligne_req = _ligne_de(texte, pos_requete)
             res.candidats.append(_candidat(
                 "green.requete-boucle", "Requêtes réseau ou base de données dans une boucle (N+1)",
                 f, ligne, _texte_ligne(texte, ligne),
-                f"requête ligne {ligne_req} : `{_texte_ligne(texte, ligne_req).strip()[:120]}`",
+                f"requête (directe ou via une fonction appelée) ligne {ligne_req} : "
+                f"`{_texte_ligne(texte, ligne_req).strip()[:120]}`",
                 "majeure",
                 "Grouper les appels : une seule requête avec `WHERE id IN (...)` ou une jointure, un point d'API "
-                "qui renvoie la liste entière, ou `Promise.all` sur un lot borné si l'API ne permet pas mieux.",
+                "qui renvoie la liste entière, ou `Promise.all` sur un lot borné si l'API ne permet pas mieux. "
+                "Mettre en cache les résultats qui se répètent (géocodage d'une même adresse, par exemple).",
                 "GreenIT 115 BP",
             ))
     res.verifications.append(f"requêtes dans une boucle : {nb} boucles examinées (JS, Python)")
+
+
+def _sans_gestionnaires(corps: str) -> str:
+    """Retire les gestionnaires d'événements (exécutés plus tard, au clic) du corps d'une boucle."""
+    for m in reversed(list(re.finditer(r"addEventListener\s*\(|\.on\w+\s*\(\s*['\"]|\.on\w+\s*=", corps))):
+        if corps[m.end() - 1] == "=":
+            fin = corps.find(";", m.end())
+            corps = corps[:m.start()] + (corps[fin + 1:] if fin != -1 else "")
+            continue
+        paren = corps.rfind("(", m.start(), m.end())
+        fin = _apparier(corps, paren)
+        corps = corps[:m.start()] + (corps[fin + 1:] if fin != -1 else "")
+    return corps
+
+
+def _appel_qui_requete(texte: str, corps: str, motif: re.Pattern) -> tuple[str, str] | None:
+    """Première fonction appelée dans `corps` (2 niveaux) qui envoie une requête : (nom, corps de la fonction)."""
+    for nom in dict.fromkeys(re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(", corps)):
+        if nom in MOTS_CLES_JS:
+            continue
+        sous = _corps_fonction(texte, nom)
+        if sous and _fait_une_requete(texte, sous, 1, motif):
+            return nom, sous
+    return None
 
 
 def _corps_boucle(texte: str, m: re.Match) -> tuple[str, int]:
@@ -1166,14 +1270,14 @@ def _regle_select_sans_limite(inv: Inventaire, res: ResultatScan) -> None:
     nb = 0
     for f in _fichiers_code(inv, EXTENSIONS_SQL_HOTES):
         texte = inv.lire(f)
-        for m in re.finditer(r"SELECT\s+\*\s+FROM\s+[\w.\"`\[\]]+", texte, re.IGNORECASE):
+        for m in re.finditer(r"SELECT\s+(?:\w+\.)?\*[^;]{0,200}?\bFROM\s+[\w.\"`\[\]]+", texte, re.IGNORECASE):
             nb += 1
-            fin_instr = re.search(r"[;'\"`)]|\n\s*\n", texte[m.end():m.end() + 400])
+            fin_instr = re.search(r";|\bfunction\b|=>|\n\s*\n|\)\s*\.(?:all|get|run)\b", texte[m.end():m.end() + 400])
             suite = texte[m.end():m.end() + (fin_instr.start() if fin_instr else 400)]
             if re.search(r"\b(LIMIT|TOP|FETCH\s+FIRST|OFFSET)\b", suite, re.IGNORECASE):
                 continue
-            if re.search(r"WHERE\s+[\w.]*\bid\s*=", suite, re.IGNORECASE):
-                continue  # une seule ligne lue par sa clé : enjeu négligeable
+            if re.search(r"WHERE\s+[\w.]*\b(?:id|email|uuid|slug|token|login|username)\s*=", suite, re.IGNORECASE):
+                continue  # une seule ligne lue par une clé unique : enjeu négligeable
             ligne = _ligne_de(texte, m.start())
             sans_where = not re.search(r"\bWHERE\b", suite, re.IGNORECASE)
             res.candidats.append(_candidat(
@@ -1266,7 +1370,8 @@ SERVICES_TIERS: dict[str, str] = {
     "addthis.com": "widget social", "sharethis.com": "widget social", "platform.twitter.com": "widget social",
     "disqus.com": "widget de commentaires",
     "maps.googleapis.com": "carte", "maps.google.com": "carte", "google.com/maps": "carte",
-    "api.mapbox.com": "carte", "youtube.com/embed": "vidéo intégrée", "youtube-nocookie.com": "vidéo intégrée",
+    "api.mapbox.com": "carte", "tile.openstreetmap.org": "carte", "openstreetmap.org/export/embed": "carte",
+    "unpkg.com/leaflet": "carte", "cdn.jsdelivr.net/npm/leaflet": "carte", "youtube.com/embed": "vidéo intégrée", "youtube-nocookie.com": "vidéo intégrée",
     "player.vimeo.com": "vidéo intégrée",
 }
 
@@ -1283,7 +1388,7 @@ def _signaler_tiers(res: ResultatScan, fichier: str, ligne: int, extrait: str, u
     intrusif = categorie in ("traceur", "publicité")
     res.candidats.append(_candidat(
         "green.service-tiers", "Services tiers chargés sans action de l'utilisateur",
-        fichier, ligne, extrait, f"{categorie} chargé au chargement de la page : {_domaine(url) or url[:80]}",
+        fichier, ligne, extrait, f"service tiers ({categorie}) chargé dès l'ouverture de la page : {_domaine(url) or url[:80]}",
         "majeure" if intrusif else "mineure",
         "Supprimer les traceurs non indispensables. Pour une carte, une vidéo ou un widget : afficher une "
         "façade légère (image statique + bouton) et ne charger le service qu'au clic de l'utilisateur.",
@@ -1306,7 +1411,7 @@ def _regle_services_tiers(inv: Inventaire, res: ResultatScan) -> None:
     # Scripts injectés depuis le JavaScript : s.src = "https://…"
     for f in _fichiers_code(inv, EXTENSIONS_JS):
         texte = inv.lire(f)
-        for m in re.finditer(r"\.src\s*=\s*['\"`]((?:https?:)?//[^'\"`]+)", texte):
+        for m in re.finditer(r"(?:\.src\s*=\s*|tileLayer\s*\(\s*)['\"`]((?:https?:)?//[^'\"`]+)", texte):
             categorie = _categorie_tiers(m.group(1))
             if not categorie:
                 continue
@@ -1461,6 +1566,80 @@ def _regle_capteurs(inv: Inventaire, res: ResultatScan) -> None:
                 "RGESN 4.13" if notification else "RGESN 6.6",
             ))
     res.verifications.append(f"capteurs et notifications : {nb} appels examinés")
+
+
+def _regle_composant_masque(inv: Inventaire, res: ResultatScan) -> None:
+    """Carte ou graphique initialisé dans un élément masqué par le CSS : tout est téléchargé pour rien."""
+    motif = re.compile(
+        r"(?:\bL\.map|new\s+google\.maps\.Map|new\s+mapboxgl\.Map|new\s+Chart|echarts\.init|new\s+ol\.Map)"
+        r"\s*\(\s*(?:document\.getElementById\(\s*)?['\"]#?([\w-]+)['\"]"
+    )
+    masques = _selecteurs_masques(inv)
+    if not masques:
+        res.verifications.append("composants initialisés dans un élément masqué : aucun sélecteur `display: none` simple")
+        return
+    classes_par_id: dict[str, set[str]] = {}
+    for page in _gabarits(inv):
+        for b in _balises(inv, page):
+            if b.attrs.get("id"):
+                classes_par_id.setdefault(b.attrs["id"], set()).update(b.attrs.get("class", "").split())
+    nb = 0
+    for f in _fichiers_code(inv, EXTENSIONS_JS):
+        texte = inv.lire(f)
+        for m in motif.finditer(texte):
+            nb += 1
+            ident = m.group(1)
+            cles = {f"#{ident}"} | {f".{c}" for c in classes_par_id.get(ident, set())}
+            cache = sorted(cles & masques)
+            if not cache:
+                continue
+            ligne = _ligne_de(texte, m.start())
+            res.candidats.append(_candidat(
+                "green.composant-masque", "Carte ou graphique chargé dans un élément jamais affiché",
+                f, ligne, _texte_ligne(texte, ligne),
+                f"`#{ident}` est masqué par la règle CSS `{cache[0]} {{ display: none }}` : bibliothèque, tuiles "
+                "et données sont téléchargées sans être vues",
+                "majeure",
+                "Ne charger la bibliothèque et n'initialiser le composant que sur les pages qui l'affichent, "
+                "ou supprimer le composant s'il n'est plus utilisé.",
+                "RGESN 6.5",
+            ))
+    res.verifications.append(f"composants initialisés dans un élément masqué : {nb} carte(s) ou graphique(s) examiné(s)")
+
+
+def _selecteurs_masques(inv: Inventaire) -> set[str]:
+    """Sélecteurs simples `.classe` / `#id` dont la règle CSS contient `display: none`."""
+    masques: set[str] = set()
+    for f in _fichiers_code(inv, EXTENSIONS_CSS):
+        for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", inv.lire(f)):
+            if not re.search(r"display\s*:\s*none", m.group(2)):
+                continue
+            for selecteur in m.group(1).split(","):
+                selecteur = selecteur.strip()
+                if re.fullmatch(r"[.#][\w-]+", selecteur):
+                    masques.add(selecteur)
+    return masques
+
+
+def _regle_session_systematique(inv: Inventaire, res: ResultatScan) -> None:
+    nb = 0
+    for f in _fichiers_code(inv, (".js", ".mjs", ".cjs", ".ts")):
+        texte = inv.lire(f)
+        for m in re.finditer(r"saveUninitialized\s*:\s*true", texte):
+            nb += 1
+            ligne = _ligne_de(texte, m.start())
+            resave = bool(re.search(r"resave\s*:\s*true", texte[max(0, m.start() - 300):m.start() + 300]))
+            res.candidats.append(_candidat(
+                "green.session-systematique", "Sessions créées et stockées pour chaque visiteur",
+                f, ligne, _texte_ligne(texte, ligne),
+                "`saveUninitialized: true` : une session est stockée pour chaque visite, même anonyme"
+                + (" ; `resave: true` la réécrit à chaque requête" if resave else ""),
+                "mineure",
+                "Passer `saveUninitialized: false` (et `resave: false`) : une session n'est créée qu'à la "
+                "connexion, ce qui évite de stocker et de réécrire des données inutiles à chaque requête.",
+                "RGESN 7.2",
+            ))
+    res.verifications.append(f"sessions : {nb} configuration(s) `express-session` examinée(s)")
 
 
 # --- Bonus : dossiers générés, poids des pages, appels aux modèles d'IA ------------------------
@@ -1618,6 +1797,9 @@ REGLES: list[tuple[str, Regle]] = [
     ("green.lazy-loading", _regle_lazy),
     ("green.ecouteur-couteux", _regle_ecouteur_couteux),
     ("green.capteurs", _regle_capteurs),
+    ("green.composant-masque", _regle_composant_masque),
+    # Serveur
+    ("green.session-systematique", _regle_session_systematique),
     # Bonus
     ("green.dossier-genere", _regle_dossiers_generes),
     ("green.poids-page", _regle_poids_page),
