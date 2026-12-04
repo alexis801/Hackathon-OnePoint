@@ -34,6 +34,9 @@ Interface exacte : [`docs/CONTRAT.md`](CONTRAT.md) §2 (module d'axe) et §3 (`C
 | `_lire(inv, f, res)` | Contenu, ou `None` si illisible (noté une fois dans `limites`) |
 | `_lignes(inv, fichiers, res)` | Itère `(fichier, n, ligne)` en sautant les illisibles |
 | `_ligne(inv, f, n)` | Ligne `n` tronquée à 300 caractères, pour l'`extrait` |
+| `_lignes_suspectes(texte, indices=_INDICES_SECRETS)` | Index (0-based) des lignes qui contiennent un fragment du motif `indices` (en minuscules), cherché en une passe sur le texte entier : préfiltre rapide avant les motifs complets |
+| `_SOURCES_UTILISATEUR` | Regex des entrées utilisateur, partagée par les règles d'injection (SQL, puis XSS, commandes, chemins) : `req.(params\|query\|body\|cookies\|headers)`, `request.(args\|form\|values\|json\|GET\|POST\|data\|files\|cookies)`, `$_GET`, `$_POST`, `$_REQUEST`, `$_COOKIE`, `ctx.query`, `ctx.request.body`, `params[…]` (Rails), avec l'accès qui suit (`req.query.id`, `request.args.get("id")`, `$_GET['id']`) |
+| `_source_proche(lignes, i, rayon=10)` | Première entrée utilisateur trouvée sur la ligne `i` (0-based) puis en remontant jusqu'à `rayon` lignes ; `None` sinon. Sert à proposer `critique` plutôt que `majeure` |
 
 ## 4. Ajouter une règle
 
@@ -69,6 +72,7 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 | `sec.fichier-sensible` | `.env*` (hors modèles), `*.pem`, `*.key`, `id_rsa`, `*.p12`, `*.db`, `*.sqlite` commités | critique (secrets), majeure (bases) | oui | OWASP A02 / A05 | `sec-fichier-sensible/` |
 | `sec.env-hors-gitignore` | Projet qui utilise `.env` sans motif qui l'ignore dans le `.gitignore` racine | majeure si un vrai `.env` est commité, sinon mineure | oui | OWASP A05 | `sec-env-hors-gitignore/` |
 | `sec.secret-en-dur` | Secret écrit dans le code ou la configuration : jeton reconnaissable, clé privée, affectation littérale à `password`/`secret`/`token`/`api_key`, URL avec mot de passe | critique (majeure dans un fichier de test) | jetons et clés privées : oui ; affectations, URL, gitleaks : non | OWASP A02 / A07, CWE-798 | `sec-secret-en-dur/` + jetons générés dans `tmp_path` |
+| `sec.sql-concat` | Requête SQL construite avec une variable : concaténation (`+`, `.` en PHP), template literal `${}`, f-string, `%` ou `.format()` Python, interpolation PHP `"$id"`, `sprintf("…%s", x)` | critique si une entrée utilisateur est visible (ligne ou 10 lignes au-dessus), sinon majeure ; majeure au plus dans un fichier de test | non | OWASP A03, CWE-89 | `sec-sql-concat/` + syntaxes dans `tmp_path` |
 
 ## 7. Fiches
 
@@ -120,6 +124,56 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 - **gitleaks** (s'il est installé) : ses résultats **s'ajoutent** aux regex (lignes non déjà signalées), `certain=False`, extrait = champ `Match` rédigé par `--redact` (et la valeur `Secret` remasquée si une version l'ignorait). Seuls les fichiers examinés par la règle sont gardés (pas de `.env`, ni de chemin hors du dépôt). Les regex tournent toujours : un `.gitleaks.toml` piégé dans le dépôt audité ne peut pas masquer un secret.
 - **Performance** : préfiltre sur le texte entier en minuscules (`pass`, `secret`, `token`, `key`, `://`…), motifs complets seulement sur les lignes suspectes (~0,9 s pour 9 Mo de Python).
 - **Limites** : pas l'historique Git (secret supprimé mais encore dans un ancien commit, sauf gitleaks en mode git, non utilisé) ; pas de détection par entropie (chaîne aléatoire sans nom évocateur) ; affectations sans guillemets ignorées dans le code ; valeur sur plusieurs lignes non vue ; `test`, `fake` ou `factice` **à l'intérieur** d'une valeur ne la rendent pas factice (le juge tranche).
+
+### sec.sql-concat
+
+- **Fichiers examinés** : `EXTENSIONS_CODE` (code et gabarits). Pas la documentation (`.md`, `.txt`) ni les fichiers `.sql` (SQL statique, sans variable).
+- **Méthode** : préfiltre sur le texte entier en minuscules (`select`, `insert`, `update`, `delete`, `where`), puis chaque ligne suspecte est découpée en chaînes littérales et en code, **commentaires retirés** (`//`, `/* */`, `#` en Python, Ruby et PHP, lignes ` * …` de bloc). Les chaînes reliées par l'opérateur de concaténation forment un groupe ; le groupe doit contenir une requête SQL, puis une variable doit y être insérée.
+- **Requête SQL reconnue** (insensible à la casse, sur le texte des chaînes du groupe) : `SELECT <colonnes> FROM <table>`, `INSERT INTO <table> (`/`VALUES`, `UPDATE <table> SET`, `DELETE FROM <table>`, `WHERE <colonne> =`/`<`/`>`/`LIKE`/`IN`/`IS`/`BETWEEN`. Les formes strictes évitent la prose (« Select a file from the list », « where to go », « Delete from cart: »).
+- **Constructions signalées** :
+
+  | Construction | Exemple | Langages |
+  | --- | --- | --- |
+  | Concaténation à droite, au milieu ou à gauche | `"… WHERE id = " + id`, `"… '" + nom + "'"`, `colonnes + " FROM t"` | JS, TS, Python, Java, Go, C#… (`+`), PHP (`.`) |
+  | Concaténation poursuivie à la ligne suivante | `"… email = '" +` puis `req.body.email + "'"` (les deux lignes dans l'extrait) | idem |
+  | Template literal non tagué | `` `… WHERE id = ${id}` ``, y compris sur plusieurs lignes | JS, TS, Vue, Svelte |
+  | f-string | `f"… WHERE id = {uid}"`, `f"""…"""` sur plusieurs lignes | Python |
+  | Opérateur `%` ou `.format()` appliqué à la chaîne | `"… = '%s'" % nom`, `"… {}".format(x)` | Python |
+  | Interpolation | `"… WHERE id = $id"`, `"… {$id}"` | PHP (guillemets doubles) |
+  | `sprintf` et équivalents avec `%s`/`%v`/`{0}` | `sprintf("… '%s'", $_POST['nom'])`, `fmt.Sprintf`, `String.format` | PHP, Go, Java, C# |
+
+- **Sévérité** (`certain=False`, le juge tranche) : `critique` si une entrée utilisateur (`_SOURCES_UTILISATEUR`) est la variable insérée ou apparaît sur la ligne ou dans les 10 lignes précédentes (`_source_proche`) : injection atteignable depuis une route. Sinon `majeure` (variable d'origine inconnue). Dans un fichier de test du dépôt (`_est_fichier_test`), `majeure` au plus.
+- **Indice** : la construction et la variable, plus la source si elle est ailleurs : « req.params.id concaténé dans une requête SQL », « template literal ${nom} dans une requête SQL ; entrée utilisateur proche : req.query.nom », « f-string {uid} dans une requête SQL », « opérateur % appliqué à une requête SQL (nom) », « $id interpolé dans une requête SQL ».
+- **Correction** : requête paramétrée avec un exemple dans le langage du fichier (`db.query("… WHERE id = ?", [id])` ou `$1` en JS ; `cursor.execute("… WHERE id = %s", (user_id,))` en Python ; `$pdo->prepare("… WHERE id = ?")` en PHP ; `prepareStatement` ailleurs), et une liste blanche pour un nom de table ou de colonne variable.
+- **Cas sains écartés** :
+  - requête paramétrée : `?`, `$1`, `:nom`, `%s` passé **en argument séparé** (`cursor.execute("… %s", (x,))` : la virgule n'est pas l'opérateur `%`) ;
+  - concaténation de deux littéraux (`"SELECT … " + "WHERE actif = 1"`), d'un nombre (`+ 42`), construction progressive avec un littéral (`sql += " AND …"`, `q = q + " WHERE …"`) ;
+  - template literal sans `${}` ; template **tagué** `sql`, `SQL`, `Prisma.sql`, `$queryRaw`, `$executeRaw` (paramétré par la bibliothèque) ; f-string aux accolades doublées (`{{id}}`) ;
+  - chaîne PHP entre apostrophes (`'… $id'`, pas d'interpolation), `sprintf` avec `%d` seulement ;
+  - SQL dans un commentaire, une docstring sans `f`, un fichier `.md`.
+- **Performance** : ~0,5 s pour la bibliothèque standard Python entière (583 fichiers), 0 faux positif sur 686 fichiers de `site-packages`.
+- **Limites** :
+  - pas de suivi de variable entre fichiers ni entre fonctions : `base = "SELECT … WHERE id = "` puis `db.query(base + id)` plus loin n'est pas vu ; une source lue à plus de 10 lignes ou dans une autre fonction donne `majeure` au lieu de `critique` ;
+  - requête construite sur plusieurs lignes en partie ratée : dans un template literal ou une f-string multi-lignes, le mot-clé SQL et la variable doivent être sur la même ligne (`WHERE id = ${id}` est vu, `VALUES (${a})` sous un `INSERT INTO` deux lignes plus haut ne l'est pas) ; concaténation suivie seulement d'une ligne ;
+  - ORM et requêtes brutes (`sequelize.query`, `knex.raw`, `$queryRawUnsafe`) : signalés seulement si une chaîne SQL est visible sur la ligne ;
+  - autres syntaxes non couvertes : chaînes interpolées C# (`$"…{id}"`), Ruby (`"#{id}"`), Kotlin (`"$id"`), heredoc PHP ; un template tagué inconnu est traité comme non tagué ;
+  - découpage ligne à ligne : une expression régulière JS contenant un guillemet peut fausser la ligne.
+- **Exemple de constat** (format de `format-rapport`) :
+
+  ````markdown
+  ### SEC-001 · Requête SQL construite par concaténation · critique
+
+  **Emplacement** : `routes/users.js:20`
+
+  **Problème** : l'identifiant reçu dans l'URL (`req.params.id`) est concaténé dans la requête SQL ; un visiteur peut envoyer `1 OR 1=1` et lire ou modifier toute la table.
+
+  **Preuve** :
+  ```js
+  db.query("SELECT * FROM users WHERE id = " + req.params.id, (err, rows) => res.json(rows));
+  ```
+
+  **Correction** : passer la valeur en paramètre : `db.query("SELECT * FROM users WHERE id = ?", [req.params.id], …)`.
+  ````
 
 ## 8. Consignes LLM
 
