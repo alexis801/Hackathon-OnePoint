@@ -64,14 +64,14 @@ Le rapport est écrit dans `rapports/<nom-du-depot>/`.
 
 ## Ce que l'on vérifie
 
-| Accessibilité (WCAG 2.2 / RGAA) | Sécurité (OWASP Top 10) | Green IT (RGESN, 115 bonnes pratiques) |
+| Accessibilité (WCAG 2.2 / RGAA) | Sécurité (OWASP Top 10) | Green IT (RGESN 2024, 115 bonnes pratiques) |
 | --- | --- | --- |
-| Images sans `alt` | Secrets et fichiers sensibles commités | Images et assets trop lourds |
-| Champs de formulaire sans label | Dépendances vulnérables ou abandonnées | Dépendances obèses ou inutilisées |
-| Hiérarchie de titres incohérente | Injections SQL et de commandes | Dossiers générés commités (`dist/`) |
-| Contrastes insuffisants (ratio calculé) | XSS (`innerHTML`, `<%-` EJS…) | Polling et requêtes répétées ou en boucle |
-| Éléments inutilisables au clavier, focus masqué | Configurations permissives (CORS, cookies, Docker) | `SELECT *`, absence de pagination |
-| `lang` manquant, zoom bloqué, liens vides | Mots de passe en clair ou mal hachés | Polices et scripts tiers superflus |
+| Images sans `alt` | Secrets et fichiers sensibles commités | Images lourdes ou au format inadapté (RGESN 5.1, 5.2, 6.4) |
+| Champs de formulaire sans label | Dépendances vulnérables ou abandonnées | Dépendances obèses ou jamais importées (3.1, 6.5) |
+| Hiérarchie de titres incohérente | Injections SQL et de commandes | Cache et compression absents côté serveur (6.2, 6.3, 7.1) |
+| Contrastes insuffisants (ratio calculé) | XSS (`innerHTML`, `<%-` EJS…) | Polling, requêtes à chaque frappe, requêtes en boucle, `SELECT *` (4.9) |
+| Éléments inutilisables au clavier, focus masqué | Configurations permissives (CORS, cookies, Docker) | Lecture automatique, défilement infini, images sans `loading="lazy"` (4.1, 4.2, 6.5) |
+| `lang` manquant, zoom bloqué, liens vides | Mots de passe en clair ou mal hachés | Polices et scripts tiers superflus (4.4, 4.8) |
 
 La méthode détaillée de chaque axe est dans `.claude/skills/audit-*/SKILL.md`.
 
@@ -128,13 +128,14 @@ Règles par ordre de priorité (les 3 premières avant 12h15) :
 
 | P1 · Accessibilité | P2 · Sécurité | P3 · Green IT |
 | --- | --- | --- |
-| 1. `img` sans `alt` | 1. Fichiers sensibles (`.env`, `*.db`, clés) commités, `.env` absent du `.gitignore` | 1. Assets lourds (seuils de la skill) |
-| 2. Champs sans label | 2. Motifs de secrets dans le code (**masqués**) | 2. Dossiers générés commités |
-| 3. `<html>` sans `lang`, zoom bloqué | 3. SQL concaténé ou en template literal | 3. Dépendances lourdes ou jamais importées |
-| 4. Hiérarchie des titres | 4. XSS : `innerHTML`, `<%-` en EJS, `dangerouslySetInnerHTML` | 4. Polling `setInterval` + `fetch` |
-| 5. `onclick` sur `div`/`span`, `outline: none` | 5. `exec`/`eval`, chemins construits depuis l'entrée | 5. Requêtes dans une boucle, `SELECT *` sans `LIMIT` |
-| 6. Liens et boutons vides | 6. CORS ouvert, cookies sans `httpOnly`, Docker en root | 6. Google Fonts, scripts tiers, `script` sans `defer` |
-| 7. Contrastes (couleurs littérales, ratio calculé) | 7. Mots de passe en clair, MD5/SHA1, versions de dépendances connues | 7. Images sans `loading="lazy"` |
+| 1. `img` sans `alt` | 1. Fichiers sensibles (`.env`, `*.db`, clés) commités, `.env` absent du `.gitignore` | 1. Images : poids (seuils de la skill) **et** format (photo en PNG, GIF animé) · RGESN 5.1, 5.2 |
+| 2. Champs sans label | 2. Motifs de secrets dans le code (**masqués**) | 2. Dépendances lourdes ou jamais importées · RGESN 3.1, 6.5 |
+| 3. `<html>` sans `lang`, zoom bloqué | 3. SQL concaténé ou en template literal | 3. Cache et compression absents (`Cache-Control`, `compression`, `gzip`) · RGESN 6.2, 6.3, 7.1 |
+| 4. Hiérarchie des titres | 4. XSS : `innerHTML`, `<%-` en EJS, `dangerouslySetInnerHTML` | 4. Requêtes répétées : `setInterval` + `fetch`, `input`/`keyup` + `fetch` sans debounce · RGESN 4.9 |
+| 5. `onclick` sur `div`/`span`, `outline: none` | 5. `exec`/`eval`, chemins construits depuis l'entrée | 5. Requêtes dans une boucle (N+1), `SELECT *` sans `LIMIT` ni pagination |
+| 6. Liens et boutons vides | 6. CORS ouvert, cookies sans `httpOnly`, Docker en root | 6. Polices (> 2 familles ou trop de graisses) et scripts tiers, `script` sans `defer` · RGESN 4.4, 4.8 |
+| 7. Contrastes (couleurs littérales, ratio calculé) | 7. Mots de passe en clair, MD5/SHA1, versions de dépendances connues | 7. `autoplay`, défilement infini, images sans `loading="lazy"` · RGESN 4.1, 4.2, 6.5 |
+| | | Bonus : dossiers générés commités, poids total par page (6.1), géolocalisation et notifications au chargement (4.13, 6.6), appels LLM sans cache (4.12, 9.7) |
 | + `CONSIGNE_JUGE` et `CONSIGNE_ENQUETEUR` (≤ 20 lignes chacune) | + idem | + idem |
 
 **Méthode pour chaque règle** : écris un mini-cas piégé dans `tests/fixtures/`, le test, puis la règle. Vérifie ensuite sur `audit-00` à `audit-04` qu'elle ne produit pas de faux positifs en masse.

@@ -50,7 +50,8 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 -
 
 **Fait**
--
+- Règles green IT alignées sur le RGESN 2024 : skill `audit-greenit` mise à jour (références RGESN, cache et compression, requêtes à chaque frappe, lecture automatique, défilement infini, bonus) (`.claude/skills/audit-greenit/SKILL.md`)
+- **Pour info P4** : colonne Green IT modifiée dans les tableaux « Ce que l'on vérifie » et « Règles par ordre de priorité » (`README.md`). Les dossiers générés passent en bonus, cache et compression deviennent la règle 3.
 
 **Bloqué / besoin de quelqu'un**
 -
