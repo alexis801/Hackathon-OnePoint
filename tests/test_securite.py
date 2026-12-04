@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json as json_module
 import re
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -17,6 +19,18 @@ FIXTURES = Path(__file__).parent / "fixtures"
 SENSIBLE = FIXTURES / "sec-fichier-sensible"
 ENV_POSITIF = FIXTURES / "sec-env-hors-gitignore" / "positif"
 ENV_SAIN = FIXTURES / "sec-env-hors-gitignore" / "sain"
+SECRET = FIXTURES / "sec-secret-en-dur"
+
+
+@pytest.fixture(autouse=True)
+def sans_gitleaks(monkeypatch):
+    """Résultats reproductibles : gitleaks est considéré absent, sauf dans les tests qui le simulent."""
+    vrai_which = shutil.which
+
+    def which(nom, *args, **kwargs):
+        return None if nom == "gitleaks" else vrai_which(nom, *args, **kwargs)
+
+    monkeypatch.setattr(securite.shutil, "which", which)
 
 
 def scanner(chemin: Path) -> ResultatScan:
@@ -204,7 +218,7 @@ def test_fichier_illisible_va_dans_limites(monkeypatch):
 
 def test_duree_inferieure_a_5_secondes():
     debut = time.monotonic()
-    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN):
+    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN, SECRET):
         scanner(chemin)
     assert time.monotonic() - debut < 5
 
@@ -246,10 +260,231 @@ def identifiants_regles() -> set[str]:
 
 def test_regles_documentees():
     ids = identifiants_regles()
-    assert {"sec.fichier-sensible", "sec.env-hors-gitignore"} <= ids
+    assert {"sec.fichier-sensible", "sec.env-hors-gitignore", "sec.secret-en-dur"} <= ids
     doc = (RACINE / "docs" / "securite.md").read_text(encoding="utf-8")
     changelog = (RACINE / "CHANGELOG.md").read_text(encoding="utf-8")
     manquants_doc = sorted(i for i in ids if i not in doc)
     manquants_changelog = sorted(i for i in ids if i not in changelog)
     assert not manquants_doc, f"absents de docs/securite.md : {manquants_doc}"
     assert not manquants_changelog, f"absents de CHANGELOG.md : {manquants_changelog}"
+
+
+# --- sec.secret-en-dur ---------------------------------------------------------------------------
+
+# (fichier, ligne) -> valeur factice de la fixture commitée.
+SECRETS_FIXTURE = {
+    ("src/config.js", 2): "factice-pour-les-tests-42",
+    ("src/config.js", 3): "cle-factice-9f8e7d6c",
+    ("src/db.py", 4): "factice-mdp-123",
+    ("src/db.py", 5): "factice-secret-django-0001",
+    ("config/settings.yml", 4): "factice-yaml-mdp-77",
+    ("docker-compose.yml", 6): "factice-compose-55",
+    ("public/js/app.js", 2): "factice-front-cle-31",
+    ("test/auth.spec.js", 2): "factice-test-mdp-99",
+    ("Dockerfile", 3): "factice-docker-jeton-8",
+}
+
+
+def secrets_en_dur(res: ResultatScan) -> dict[tuple[str, int], object]:
+    return {(c.fichier, c.ligne): c for c in res.candidats if c.regle == "sec.secret-en-dur"}
+
+
+def test_secret_en_dur_positifs_et_cas_sains():
+    """Ensemble exact : chaque positif est trouvé, aucun cas sain de la fixture n'est signalé."""
+    trouves = secrets_en_dur(scanner(SECRET))
+    assert set(trouves) == set(SECRETS_FIXTURE)
+    for c in trouves.values():
+        assert c.certain is False  # affectations et URL : le juge tranche
+        assert c.correction_proposee and c.reference
+
+
+@pytest.mark.parametrize("sain", ["README.md", ".env", "views/login.html", "locales/fr.json"])
+def test_secret_en_dur_fichiers_sains(sain):
+    assert sain not in {f for f, _ in secrets_en_dur(scanner(SECRET))}
+
+
+def test_secret_en_dur_exemple_aws_officiel_ecarte():
+    """AKIAIOSFODNN7EXAMPLE (exemple de la documentation AWS) est une valeur d'exemple : cas sain."""
+    assert ("src/config.js", 4) not in secrets_en_dur(scanner(SECRET))
+
+
+def test_secret_en_dur_severites():
+    trouves = secrets_en_dur(scanner(SECRET))
+    assert trouves[("src/config.js", 2)].severite_proposee == "critique"
+    assert trouves[("test/auth.spec.js", 2)].severite_proposee == "majeure"  # fichier de test du dépôt
+    front = trouves[("public/js/app.js", 2)]
+    assert front.severite_proposee == "critique"
+    assert "navigateur" in front.indice
+
+
+def test_secret_en_dur_extrait_masque():
+    trouves = secrets_en_dur(scanner(SECRET))
+    for cle, valeur in SECRETS_FIXTURE.items():
+        c = trouves[cle]
+        assert valeur not in c.extrait and valeur not in c.indice
+        if cle == ("src/db.py", 4):
+            # URL affectée à DATABASE_URL : le filet auditeur.masquage masque toute la valeur.
+            assert c.extrait == 'DATABASE_URL = "post****"'
+        else:
+            assert valeur[:4] + "****" in c.extrait, c.extrait
+
+
+def test_secret_en_dur_aucun_secret_en_clair():
+    json = scanner(SECRET).model_dump_json()
+    for valeur in list(SECRETS_FIXTURE.values()) + ["factice-env-1234", "factice-readme-123"]:
+        assert valeur not in json, valeur
+
+
+def test_secret_en_dur_dans_verifications_et_limites():
+    res = scanner(SECRET)
+    assert any(v.startswith("secrets en dur") for v in res.verifications)
+    assert any("gitleaks absent" in l for l in res.limites)
+
+
+def _jetons_generes() -> dict[str, str]:
+    """Jetons au format réaliste, construits par concaténation : jamais écrits en entier dans le dépôt."""
+    return {
+        "aws": "AKIA" + "Q7R3" * 4,
+        "stripe": "sk_" + "live_" + "a1B2" * 6,
+        "stripe_rk": "rk_" + "live_" + "c3D4" * 6,
+        "github": "gh" + "p_" + "A1b2C3d4" * 4 + "E5f6",
+        "github_pat": "github" + "_pat_" + "11ABCDEFG0" + "a1b2c3d4e5" * 4,
+        "slack": "xo" + "xb-" + "1234567890-" + "abcdefABCDEF1234",
+        "google": "AI" + "za" + "Sy" + "A1b2C3d4E5" * 3 + "f6g",
+    }
+
+
+def test_secret_en_dur_jetons_generes(tmp_path):
+    jetons = _jetons_generes()
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "cles.js").write_text("".join(f'const {n} = "{v}";\n' for n, v in jetons.items()))
+    entete = "-----BEGIN " + "RSA PRIVATE" + " KEY-----"
+    pied = "-----END " + "RSA PRIVATE" + " KEY-----"
+    corps = "MIIEowIBAAKCAQEA" + "q9w8e7r6t5y4" * 3
+    (tmp_path / "deploy.yml").write_text(f"cle: |\n  {entete}\n  {corps}\n  {pied}\n")
+    (tmp_path / "cle.ts").write_text(f'export const CLE = "{entete}\\n{corps}\\n{pied}";\n')
+
+    res = scanner(tmp_path)
+    trouves = secrets_en_dur(res)
+    attendus = {("src/cles.js", n) for n in range(1, len(jetons) + 1)} | {("deploy.yml", 2), ("cle.ts", 1)}
+    assert set(trouves) == attendus
+    for n, valeur in enumerate(jetons.values(), 1):
+        c = trouves[("src/cles.js", n)]
+        assert c.certain is True
+        assert c.severite_proposee == "critique"
+        assert valeur[:4] + "****" in c.extrait, c.extrait
+    assert "clé privée" in trouves[("deploy.yml", 2)].indice
+    json = res.model_dump_json()
+    for valeur in list(jetons.values()) + [corps]:
+        assert valeur not in json
+
+
+def test_secret_en_dur_une_ligne_un_candidat(tmp_path):
+    (tmp_path / "app.py").write_text('password = "factice-mdp-aaaa1"; token = "factice-jeton-bbbb2"\n')
+    res = scanner(tmp_path)
+    trouves = [c for c in res.candidats if c.regle == "sec.secret-en-dur"]
+    assert len(trouves) == 1
+    assert "fact****" in trouves[0].extrait
+    json = res.model_dump_json()
+    assert "factice-mdp-aaaa1" not in json and "factice-jeton-bbbb2" not in json
+
+
+@pytest.mark.parametrize("ligne", [
+    'password = os.environ.get("DB_PASSWORD", "")',
+    "const token = process.env.TOKEN || '';",
+    'API_KEY = "${API_KEY}"',
+    'password: "{{ vault_db_password }}"',
+    'secret = "xxxxxxxxxxxxxxxx"',
+    'apiKey: "your_api_key_here"',
+    'password = "********"',
+    'SECRET_KEY = "dummy-secret-key"',
+    'token_url = "https://auth.exemple.org/token"',
+    'password_label = "Mot de passe"',
+    'secret_name = "mon-secret-k8s"',
+    "<input type=\"password\" name=\"password\" value=\"\">",
+    'Token: "#dddddd",',
+    '_TOKEN_RE = r"[A-Z]\\w*"',
+])
+def test_secret_en_dur_faux_positifs_ecartes(tmp_path, ligne):
+    (tmp_path / "app.py").write_text(ligne + "\n")
+    assert not secrets_en_dur(scanner(tmp_path))
+
+
+@pytest.mark.parametrize("fichier, ligne", [
+    ("wp-config.php", "define('DB_PASSWORD', 'factice-php-123');"),
+    ("config.php", "$cfg = ['password' => 'factice-php-456'];"),
+    ("client.ts", 'private apiKey: string = "factice-ts-789";'),
+    ("main.go", 'token := "factice-go-0123"'),
+    ("app.py", 'config["secret"] = "factice-dict-456"'),
+    ("app.py", "PASSWORD = b'factice-octets-1'"),
+    ("application.properties", "spring.datasource.password=factice-prop-1"),
+    ("deploy/.npmrc", "//registry.npmjs.org/:_authToken=factice-npm-jeton-2"),
+])
+def test_secret_en_dur_syntaxes(tmp_path, fichier, ligne):
+    chemin = tmp_path / fichier
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    chemin.write_text("# fixture\n" + ligne + "\n")
+    res = scanner(tmp_path)
+    assert set(secrets_en_dur(res)) == {(fichier, 2)}
+    valeur = re.findall(r"factice-[\w-]+", ligne)[0]
+    assert valeur not in res.model_dump_json()
+
+
+# --- gitleaks (simulé : l'outil n'est jamais lancé pour de vrai) ---------------------------------
+
+
+def _faux_gitleaks(monkeypatch, rapport=None, code=1, exception=None):
+    """Fait croire que gitleaks est installé ; renvoie la liste des appels à subprocess.run."""
+    appels = []
+
+    def faux_run(cmd, **kwargs):
+        appels.append((cmd, kwargs))
+        if exception is not None:
+            raise exception
+        Path(cmd[cmd.index("--report-path") + 1]).write_text(json_module.dumps(rapport or []))
+        return subprocess.CompletedProcess(cmd, code, "", "")
+
+    monkeypatch.setattr(securite.shutil, "which", lambda nom, *a, **k: "/usr/bin/gitleaks")
+    monkeypatch.setattr(securite.subprocess, "run", faux_run)
+    return appels
+
+
+def _fuite(fichier: str, ligne: int, match: str = "REDACTED", secret: str = "REDACTED") -> dict:
+    return {"File": fichier, "StartLine": ligne, "RuleID": "generic-api-key",
+            "Description": "Generic API Key", "Match": match, "Secret": secret}
+
+
+def test_gitleaks_resultats_convertis_et_masques(monkeypatch):
+    racine = Inventaire(SECRET).racine
+    en_clair = "factice-gitleaks-77"
+    appels = _faux_gitleaks(monkeypatch, rapport=[
+        _fuite(str(racine / "src/config.js"), 12, f'passwordMinLength = "{en_clair}"', en_clair),
+        _fuite(str(racine / "src/config.js"), 2),  # doublon d'un constat regex
+        _fuite(str(racine / ".env"), 1),  # .env : couvert par sec.fichier-sensible
+        _fuite("/ailleurs/hors-depot.js", 1),  # hors inventaire
+    ])
+    res = scanner(SECRET)
+
+    cmd, kwargs = appels[0]
+    assert cmd[:2] == ["/usr/bin/gitleaks", "detect"]
+    assert {"--no-git", "--redact", "--no-banner"} <= set(cmd)
+    assert kwargs.get("timeout") and not kwargs.get("shell")
+
+    trouves = secrets_en_dur(res)
+    assert set(trouves) == set(SECRETS_FIXTURE) | {("src/config.js", 12)}
+    assert "gitleaks" in trouves[("src/config.js", 12)].indice
+    assert en_clair not in res.model_dump_json()
+    assert not any("gitleaks" in l for l in res.limites)
+    assert any("gitleaks" in v for v in res.verifications if v.startswith("secrets en dur"))
+
+
+@pytest.mark.parametrize("exception, code", [
+    (subprocess.TimeoutExpired("gitleaks", 4), 1),
+    (OSError("introuvable"), 1),
+    (None, 2),
+])
+def test_gitleaks_en_erreur_repli_sur_regex(monkeypatch, exception, code):
+    _faux_gitleaks(monkeypatch, exception=exception, code=code)
+    res = scanner(SECRET)
+    assert any("gitleaks" in l and "repli sur regex" in l for l in res.limites)
+    assert set(secrets_en_dur(res)) == set(SECRETS_FIXTURE)

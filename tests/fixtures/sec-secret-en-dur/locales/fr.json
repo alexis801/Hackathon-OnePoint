@@ -1,0 +1,5 @@
+{
+  "password": "Mot de passe",
+  "passwordHint": "Au moins 12 caractères",
+  "resetToken": "Réinitialiser"
+}
