@@ -140,6 +140,28 @@ def _ligne(inv: Inventaire, fichier: str, n: int) -> str:
     return lignes[n - 1][:LONGUEUR_EXTRAIT] if 0 < n <= len(lignes) else ""
 
 
+# Entrées utilisateur (Express, Koa, Flask, Django, PHP, Rails), partagées par les règles d'injection.
+_SOURCES_UTILISATEUR = re.compile(
+    r"\breq\.(?:params|query|body|cookies|headers)\b(?:\.[A-Za-z_$][\w$]*|\[[^\]\n]{1,40}\])?"
+    r"|\brequest\.(?:args|form|values|json|GET|POST|data|files|cookies)\b"
+    r"(?:\.get\([^()\n]{0,40}\)|\[[^\]\n]{1,40}\]|\.(?!get\b)[A-Za-z_]\w*)?"
+    r"|\$_(?:GET|POST|REQUEST|COOKIE)\b(?:\[[^\]\n]{1,40}\])?"
+    r"|\bctx\.request\.body\b(?:\.[A-Za-z_$][\w$]*)?"
+    r"|\bctx\.query\b(?:\.[A-Za-z_$][\w$]*)?"
+    r"|(?<![\w$.])params\[[^\]\n]{1,40}\]"
+)
+
+
+def _source_proche(lignes: list[str], i: int, rayon: int = 10) -> str | None:
+    """Entrée utilisateur (`req.query.id`, `$_GET['id']`…) sur la ligne i (0-based) ou, en remontant,
+    dans les `rayon` lignes précédentes ; None s'il n'y en a pas."""
+    for j in range(min(i, len(lignes) - 1), max(i - rayon, 0) - 1, -1):
+        m = _SOURCES_UTILISATEUR.search(lignes[j])
+        if m:
+            return m.group(0)
+    return None
+
+
 # --- sec.fichier-sensible ----------------------------------------------------------------------
 
 _SUFFIXES_MODELES_ENV = {"example", "exemple", "sample", "template", "dist", "defaults"}
@@ -443,14 +465,15 @@ def _valeur_factice(valeur: str, nom: str = "") -> bool:
     )
 
 
-def _lignes_suspectes(texte: str) -> list[int]:
-    """Index (0-based, dans texte.splitlines()) des lignes qui contiennent un fragment de _INDICES_SECRETS."""
+def _lignes_suspectes(texte: str, indices: re.Pattern[str] = _INDICES_SECRETS) -> list[int]:
+    """Index (0-based, dans texte.splitlines()) des lignes qui contiennent un fragment de `indices`
+    (motif en minuscules, cherché sur le texte entier passé en minuscules)."""
     bas = texte.lower()
     lignes = texte.splitlines(keepends=True)
     if len(bas) != len(texte):  # rare : une minuscule change de longueur (« İ ») ; repli ligne à ligne
-        return [i for i, l in enumerate(lignes) if _INDICES_SECRETS.search(l.lower())]
+        return [i for i, l in enumerate(lignes) if indices.search(l.lower())]
     debuts = list(accumulate(map(len, lignes)))  # debuts[i] = fin de la ligne i
-    return sorted({bisect_right(debuts, m.start()) for m in _INDICES_SECRETS.finditer(bas)})
+    return sorted({bisect_right(debuts, m.start()) for m in indices.finditer(bas)})
 
 
 def _detections(ligne: str, sans_guillemets: bool) -> list[_Detection]:
@@ -615,6 +638,287 @@ def _regle_secret_en_dur(inv: Inventaire, res: ResultatScan) -> None:
     )
 
 
+# --- sec.sql-concat ------------------------------------------------------------------------------
+
+_EXT_JS = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue", ".svelte"}
+# Préfiltre en minuscules : une ligne sans aucun de ces mots ne peut pas contenir de requête SQL.
+_INDICES_SQL = re.compile(r"select|insert|update|delete|where")
+# Nom de table ou de colonne ; `?` remplace une variable concaténée, `${x}` / `{x}` une interpolation.
+_NOM_SQL = r"[\w.*`\"'\[\]?${}]+"
+_COLONNE_SQL = _NOM_SQL + r"(?:\([^()]*\))?(?:\s+as\s+[\w\"`]+)?"
+_REQUETE_SQL = re.compile(
+    r"\bselect\s+(?:distinct\s+)?(?:" + _COLONNE_SQL + r"\s*,\s*)*" + _COLONNE_SQL + r"\s+from\s+" + _NOM_SQL
+    + r"|\binsert\s+(?:ignore\s+)?into\s+" + _NOM_SQL + r"\s*(?:\(|values\b|select\b|set\b|$)"
+    + r"|\bupdate\s+" + _NOM_SQL + r"\s+set\s"
+    + r"|\bdelete\s+from\s+" + _NOM_SQL + r"\s*(?:where\b|using\b|;|\)|$)"
+    + r"|\bwhere\s+" + _NOM_SQL + r"\s*(?:=|<|>|!=|\blike\b|\bin\b|\bis\b|\bbetween\b)",
+    re.I,
+)
+# Templates tagués qui paramètrent eux-mêmes les ${…} : sql`…`, SQL`…`, Prisma.sql`…`, prisma.$queryRaw`…`.
+_TAG_SQL_SUR = re.compile(r"(?:^|\.)(?:sql|SQL|\$queryRaw|\$executeRaw)$")
+_DELIM_PY = re.compile(r"\"\"\"|'''")  # littéral seul : le préfixe (f, rb…) est lu à part, bien plus rapide
+_BACKTICK = re.compile(r"(?<!\\)`")
+_OPERANDE = re.compile(r"[\w$][\w$]*(?:(?:\.|->|::)[\w$]+|\[[^\]]*\]|\([^()]*\))*")
+_OPERANDE_FIN = re.compile(r"([\w$][\w$]*(?:(?:\.|->|::)[\w$]+|\[[^\]]*\]|\([^()]*\))*)\s*$")
+_LITTERAL = re.compile(r"\d+(?:\.\d+)?|None|null|undefined|true|false|True|False")
+_SPRINTF = re.compile(r"(?:\bv?sprintf|\bSprintf|\bString\.format|\b[Ss]tring\.Format)\(\s*$")
+_FORMAT_SPRINTF = re.compile(r"%(?:-?\d+)?[sv]|\{\d+\}")
+
+_CORRECTIONS_SQL = {
+    "js": 'Passer la valeur en paramètre : db.query("SELECT * FROM users WHERE id = ?", [id]) '
+          "(ou $1 avec pg, ou un template tagué sql`…`).",
+    "py": 'Passer la valeur en paramètre : cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,)) '
+          "(? avec sqlite3) ; jamais de f-string, de % ni de .format() dans le SQL.",
+    "php": 'Utiliser une requête préparée : $stmt = $pdo->prepare("SELECT * FROM users WHERE id = ?"); '
+           "$stmt->execute([$id]);",
+    "autre": 'Utiliser une requête préparée : conn.prepareStatement("SELECT * FROM users WHERE id = ?") '
+             "puis setInt(1, id) (Go : db.Query(\"… WHERE id = $1\", id)).",
+}
+
+
+class _Chaine(NamedTuple):
+    contenu: str
+    delim: str  # ", ', `, """ ou '''
+    prefixe: str  # préfixe Python (f, rb…) ou étiquette d'un template literal JS (sql, db.sql…)
+
+
+def _decouper(ligne: str, ext: str, ouverte: tuple[str, str] | None = None) -> tuple[list[_Chaine], list[str]]:
+    """Sépare une ligne en chaînes littérales et en code, commentaires retirés : `codes[k]` précède
+    `chaines[k]` et `codes[-1]` suit la dernière. `ouverte` = (délimiteur, préfixe) d'une chaîne
+    commencée sur une ligne précédente."""
+    python = ext == ".py"
+    chaines: list[_Chaine] = []
+    codes: list[str] = [""] if ouverte else []
+    code: list[str] = []
+    contenu: list[str] = []
+    etat = ouverte
+    i, n = 0, len(ligne)
+    while i < n:
+        c = ligne[i]
+        if etat:
+            if ligne.startswith(etat[0], i):
+                chaines.append(_Chaine("".join(contenu), *etat))
+                contenu, etat = [], None
+                i += len(chaines[-1].delim)
+            else:
+                pas = 2 if c == "\\" else 1
+                contenu.append(ligne[i:i + pas])
+                i += pas
+            continue
+        if c in "\"'`":
+            delim = ligne[i:i + 3] if python and ligne[i:i + 3] in ('"""', "'''") else c
+            avant, prefixe = "".join(code), ""
+            if python:
+                m = re.search(r"(?<![\w])[rRbBuUfF]{1,2}$", avant)
+                if m:
+                    prefixe, avant = m.group(0), avant[:m.start()]
+            elif c == "`":
+                m = re.search(r"([\w$.]+)\s*$", avant)
+                prefixe = m.group(1) if m else ""
+            codes.append(avant)
+            code, etat = [], (delim, prefixe)
+            i += len(delim)
+            continue
+        if (c == "#" and ext in (".py", ".rb", ".php")) or (not python and ligne.startswith("//", i)):
+            break
+        if not python and ligne.startswith("/*", i):
+            fin = ligne.find("*/", i + 2)
+            if fin == -1:
+                break
+            i = fin + 2
+            continue
+        code.append(c)
+        i += 1
+    if etat:  # chaîne qui continue à la ligne suivante
+        chaines.append(_Chaine("".join(contenu), *etat))
+        codes.append("")
+    else:
+        codes.append("".join(code))
+    return chaines, codes
+
+
+def _chaines_multilignes(texte: str, ext: str) -> list[tuple[int, int, tuple[str, str]]]:
+    """Plages de lignes (0-based, bornes incluses) qui COMMENCENT dans une chaîne ouverte plus haut :
+    template literal JS ou triple guillemets Python, avec (délimiteur, préfixe)."""
+    if ext == ".py" and ('"""' in texte or "'''" in texte):
+        motif = _DELIM_PY
+    elif ext in _EXT_JS and "`" in texte:
+        motif = _BACKTICK
+    else:
+        return []
+    fins = list(accumulate(map(len, texte.splitlines(keepends=True))))
+    plages: list[tuple[int, int, tuple[str, str]]] = []
+    ouverte: tuple[int, str, str] | None = None  # (ligne, délimiteur, préfixe)
+    for m in motif.finditer(texte):
+        ligne = bisect_right(fins, m.start())
+        delim = m.group(0)
+        if ouverte is None:
+            if motif is _DELIM_PY:
+                p = re.search(r"(?<![\w])[rRbBuUfF]{1,2}$", texte[max(0, m.start() - 3):m.start()])
+                prefixe = p.group(0) if p else ""
+            else:
+                tag = re.search(r"([\w$.]+)\s*$", texte[max(0, m.start() - 60):m.start()])
+                prefixe = tag.group(1) if tag else ""
+            ouverte = (ligne, delim, prefixe)
+        elif delim == ouverte[1]:
+            if ligne > ouverte[0]:
+                plages.append((ouverte[0] + 1, ligne, ouverte[1:]))
+            ouverte = None
+    if ouverte is not None and ouverte[0] + 1 < len(fins):
+        plages.append((ouverte[0] + 1, len(fins) - 1, ouverte[1:]))
+    return plages
+
+
+def _est_variable(expression: str) -> bool:
+    expression = expression.strip()
+    return bool(expression) and _LITTERAL.fullmatch(expression) is None
+
+
+def _operande(texte: str) -> str:
+    """Première expression de `texte` (`req.params.id`, `$_GET['id']`, `parseInt(x)`)."""
+    texte = texte.strip()
+    m = _OPERANDE.match(texte)
+    return m.group(0) if m else texte[:40]
+
+
+def _completer_operande(ligne: str, operande: str) -> str:
+    """`$_GET` -> `$_GET['id']` : un indice entre guillemets a été découpé comme une chaîne, on le relit brut."""
+    i = ligne.find(operande + "[")
+    m = _OPERANDE.match(ligne, i) if i >= 0 else None
+    return m.group(0) if m else operande
+
+
+def _construction_sql(
+    ligne: str, ext: str, ouverte: tuple[str, str] | None, suivante: str
+) -> tuple[str, str, bool] | None:
+    """(nature, variable, ligne suivante utilisée) si la ligne construit une requête SQL avec une variable.
+    nature : concat, template, f-string, %, format, interpolation ou sprintf."""
+    chaines, codes = _decouper(ligne, ext, ouverte)
+    op = r"\." if ext == ".php" else r"\+"
+    debut_op, fin_op = re.compile(r"^\s*" + op + r"(?!=)"), re.compile(op + r"\s*$")
+    k = 0
+    while k < len(chaines):
+        a = k  # groupe a..k : chaînes reliées par l'opérateur de concaténation
+        while k + 1 < len(chaines) and debut_op.match(codes[k + 1]) and fin_op.search(codes[k + 1]):
+            k += 1
+        b, k = k, k + 1
+        groupe = chaines[a:b + 1]
+        if not _REQUETE_SQL.search(" ? ".join(ch.contenu for ch in groupe)):
+            continue
+        trouvees: list[tuple[str, str, bool]] = []
+        # Concaténation : à gauche (x + "…"), au milieu ("…" + x + "…"), à droite ("…" + x).
+        m = fin_op.search(codes[a])
+        if m:
+            avant = codes[a][:m.start()]
+            g = _OPERANDE_FIN.search(avant)
+            operande = g.group(1) if g else avant.strip()[-40:]
+            cible = re.search(r"([\w$.]+)\s*=\s*" + re.escape(operande) + r"\s*$", avant) if operande else None
+            if _est_variable(operande) and not (cible and cible.group(1) == operande):  # q = q + "…"
+                trouvees.append(("concat", operande, False))
+        for code in codes[a + 1:b + 1]:
+            g1, g2 = debut_op.match(code), fin_op.search(code)
+            milieu = code[g1.end():g2.start()] if g1 and g2 and g2.start() >= g1.end() else ""
+            if _est_variable(milieu):
+                trouvees.append(("concat", _operande(milieu), False))
+        apres = codes[b + 1]
+        m = debut_op.match(apres)
+        if m:
+            reste, suite = apres[m.end():].strip(), False
+            if not reste and b + 1 == len(codes) - 1 and suivante.strip()[:1] not in ("", '"', "'", "`"):
+                reste, suite = suivante, True  # "SELECT … " +\n  req.body.email
+            if _est_variable(_operande(reste)):
+                trouvees.append(("concat", _operande(reste), suite))
+        if ext == ".py":
+            m = re.match(r"\s*%(?!=)(.*)", apres)
+            if m:
+                trouvees.append(("%", _operande(m.group(1)) or "…", False))
+            m = re.match(r"\s*\.format\(([^)]*)", apres)
+            if m:
+                trouvees.append(("format", m.group(1).strip() or "…", False))
+        if _SPRINTF.search(codes[a]) and _FORMAT_SPRINTF.search(groupe[0].contenu) and re.match(r"\s*,", apres):
+            trouvees.append(("sprintf", re.search(r"[\w.]+(?=\(\s*$)", codes[a]).group(0), False))
+        for ch in groupe:
+            if ext == ".py" and "f" in ch.prefixe.lower():
+                m = re.search(r"(?<!\{)\{(?!\{)([^{}]+)\}", ch.contenu)
+                if m:
+                    trouvees.append(("f-string", m.group(1).strip(), False))
+            elif ext in _EXT_JS and ch.delim == "`" and not _TAG_SQL_SUR.search(ch.prefixe):
+                m = re.search(r"\$\{([^}]*)\}", ch.contenu)
+                if m:
+                    trouvees.append(("template", m.group(1).strip(), False))
+            elif ext == ".php" and ch.delim == '"':
+                m = re.search(r"(?<!\\)\{?(\$[A-Za-z_]\w*(?:->\w+|\[[^\]]*\])*)", ch.contenu)
+                if m:
+                    trouvees.append(("interpolation", m.group(1), False))
+        if trouvees:
+            nature, variable, suite = trouvees[0]
+            if nature == "concat":
+                variable = _completer_operande(ligne + "\n" + suivante if suite else ligne, variable)
+            return nature, variable, suite
+    return None
+
+
+def _candidat_sql(
+    fichier: str, lignes: list[str], i: int, ext: str, nature: str, variable: str, suite: bool
+) -> Candidat:
+    """Candidat sec.sql-concat : critique si une entrée utilisateur est visible (majeure dans un test)."""
+    source_m = _SOURCES_UTILISATEUR.search(variable)
+    source = source_m.group(0) if source_m else _source_proche(lignes, i)
+    indice = {
+        "concat": f"{variable} concaténé dans une requête SQL",
+        "template": f"template literal ${{{variable}}} dans une requête SQL",
+        "f-string": f"f-string {{{variable}}} dans une requête SQL",
+        "%": f"opérateur % appliqué à une requête SQL ({variable})",
+        "format": f".format({variable}) appliqué à une requête SQL",
+        "interpolation": f"{variable} interpolé dans une requête SQL",
+        "sprintf": f"{variable}() construit une requête SQL avec une variable",
+    }[nature]
+    if source and source not in variable:
+        indice += f" ; entrée utilisateur proche : {source}"
+    severite = "critique" if source else "majeure"
+    if severite == "critique" and _est_fichier_test(fichier):
+        severite = "majeure"
+        indice += " ; fichier de test du dépôt : sévérité plafonnée à majeure"
+    langage = "js" if ext in _EXT_JS else ext.lstrip(".") if ext in (".py", ".php") else "autre"
+    titre = "Requête SQL construite par " + ("concaténation" if nature == "concat" else "interpolation")
+    extrait = lignes[i] + ("\n" + lignes[i + 1] if suite else "")
+    return _candidat(
+        "sec.sql-concat", titre, fichier, i + 1, extrait, indice, severite,
+        _CORRECTIONS_SQL[langage] + " Un nom de table ou de colonne variable se valide par une liste blanche.",
+        "OWASP A03, CWE-89",
+    )
+
+
+def _regle_sql_concat(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.sql-concat : requête SQL construite avec une variable (concaténation, template literal `${}`,
+    f-string, `%` ou `.format()` Python, interpolation PHP, sprintf) au lieu d'être paramétrée."""
+    fichiers = _fichiers_code(inv)
+    for fichier in fichiers:
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        suspectes = _lignes_suspectes(texte, _INDICES_SQL)
+        if not suspectes:
+            continue
+        ext = PurePosixPath(fichier).suffix.lower()
+        lignes = texte.splitlines()
+        plages = _chaines_multilignes(texte, ext)
+        for i in suspectes:
+            if i >= len(lignes):
+                continue
+            ouverte = next((etat for debut, fin, etat in plages if debut <= i <= fin), None)
+            debut = lignes[i].lstrip()
+            if ouverte is None and ext != ".py" and debut.startswith(("*", "<!--")):
+                continue  # corps d'un commentaire /* … */ ou commentaire HTML
+            suivante = lignes[i + 1] if i + 1 < len(lignes) else ""
+            trouve = _construction_sql(lignes[i], ext, ouverte, suivante)
+            if trouve:
+                res.candidats.append(_candidat_sql(fichier, lignes, i, ext, *trouve))
+    res.verifications.append(
+        f"requêtes SQL construites par concaténation ou interpolation : {len(fichiers)} fichiers examinés"
+    )
+
+
 # --- Registre et point d'entrée ----------------------------------------------------------------
 
 Regle = Callable[[Inventaire, ResultatScan], None]
@@ -624,6 +928,7 @@ REGLES: list[tuple[str, Regle]] = [
     ("sec.fichier-sensible", _regle_fichier_sensible),
     ("sec.env-hors-gitignore", _regle_env_hors_gitignore),
     ("sec.secret-en-dur", _regle_secret_en_dur),
+    ("sec.sql-concat", _regle_sql_concat),
 ]
 
 
