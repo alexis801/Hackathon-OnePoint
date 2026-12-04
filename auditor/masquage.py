@@ -17,7 +17,7 @@ def masquer_valeur(valeur: str) -> str:
 # Jetons au format reconnaissable, masqués où qu'ils soient.
 _JETONS = re.compile(
     r"\b("
-    r"sk_(?:live|test)_[A-Za-z0-9]{8,}|rk_(?:live|test)_[A-Za-z0-9]{8,}|pk_live_[A-Za-z0-9]{8,}"
+    r"[a-z]{2,8}_(?:live|test|prod)_[A-Za-z0-9]{8,}"  # sk_live_…, rk_test_…, hk_live_…
     r"|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}"
     r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
     r"|xox[abposr]-[A-Za-z0-9-]{10,}"

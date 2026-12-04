@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from auditor import enqueteur, juge, llm, rapport, verification
+from auditor import enqueteur, juge, llm, rapport, redacteur, verification
 from auditor.contrat import AXES, Candidat, Constat, ResultatScan
 from auditor.inventaire import Inventaire
 from auditor.rapport import Bilan, BilanAxe
@@ -81,7 +81,7 @@ def _est_dossier(chemin: str, inv: Inventaire) -> bool:
 def auditer(
     chemin_depot: str | Path,
     axes: list[str] | None = None,
-    avec_enqueteur: bool = False,
+    avec_enqueteur: bool | None = None,
     paralleles: int = 4,
     sortie: str | Path = "rapports",
     cache: bool = True,
@@ -93,6 +93,12 @@ def auditer(
     definir_trace(Trace(dossier / "trace.jsonl"))
     cfg = llm.configurer(llm.lire_config(cache=cache))
     limites_generales: list[str] = []
+    auto = avec_enqueteur is None
+    if auto:  # par défaut : l'enquêteur tourne avec un modèle fort, pas avec un petit modèle local
+        avec_enqueteur = cfg.fort
+        if avec_enqueteur:
+            print(f"Attention : l'enquêteur envoie les fichiers source du dépôt (secrets masqués) à {cfg.description}. "
+                  "--sans-enqueteur pour ne pas le faire.")
     trace().evenement("debut", depot=inv.nom, axes=axes, backend=cfg.description, enqueteur=avec_enqueteur)
 
     # 1. Inventaire
@@ -142,19 +148,25 @@ def auditer(
             gardes = verification.verifier_enqueteur(proposes, constats, inv)
             print(f"[4/6] Enquêteur : {len(proposes)} constats proposés, {len(gardes)} vérifiés et gardés")
             constats += gardes
+    elif auto:
+        print(f"[4/6] Enquêteur : désactivé avec {cfg.description} (petit modèle ou aucun) ; --enqueteur pour le forcer")
     else:
-        print("[4/6] Enquêteur : non demandé (--enqueteur)")
+        print("[4/6] Enquêteur : désactivé (--sans-enqueteur)")
 
     # 5. Regroupement
     constats = verification.regrouper(constats)
     print(f"[5/6] Vérification et regroupement : {len(constats)} constats")
 
-    # 6. Rapport
+    # 6. Rapport : l'agent rédacteur écrit la synthèse et l'ordre des priorités, le code le reste
     constats = rapport.numeroter(constats)
+    redaction = redacteur.rediger(constats)
+    if cfg.backend != "aucun":
+        etat = "synthèse et priorités rédigées" if redaction else "échec, synthèse calculée par le code"
+        print(f"[6/6] Rédacteur ({cfg.description}) : {etat}")
     bilan = Bilan(
         depot=inv.nom, modele=cfg.description, axes=bilans, compteurs=dict(trace().compteurs),
         inventaire=inv.resume(), enqueteur=avec_enqueteur, duree=time.monotonic() - debut,
-        limites_generales=limites_generales,
+        limites_generales=limites_generales, redaction=redaction,
     )
     chemin = rapport.ecrire(constats, bilan, dossier)
     trace().evenement("fin", constats=len(constats), duree=round(bilan.duree, 1), compteurs=bilan.compteurs)

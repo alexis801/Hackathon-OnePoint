@@ -10,7 +10,7 @@ Nous construisons **notre propre outil d'audit agentique** : il reçoit un dép�
 
 - **Des scanners déterministes trouvent** les candidats : parseur HTML (`html.parser`), regex, tailles de fichiers, et gitleaks/semgrep **seulement s'ils sont installés** (repli sur regex sinon). Pas d'axe-core : il faudrait lancer l'application.
 - **Des agents LLM jugent** chaque candidat (vrai problème ? sévérité ? correction ?) via un client LLM unique codé par nous, avec plusieurs backends : `claude-cli`, `codex-cli`, `gemini-api`, `ollama`, `aucun`.
-- **Les agents d'audit n'ont aucun outil** : ils reçoivent l'extrait à juger et répondent en JSON validé par pydantic. Une passe optionnelle `--enqueteur` (modèle fort) cherche ce que les regex ratent ; le code vérifie que chaque extrait qu'elle cite existe vraiment.
+- **Les agents d'audit n'ont aucun outil** : ils reçoivent l'extrait à juger et répondent en JSON validé par pydantic. Un agent enquêteur par axe (actif par défaut avec `claude-cli` et `codex-cli`, `--sans-enqueteur` pour le couper) cherche ce que les regex ratent ; le code vérifie que chaque extrait qu'il cite existe vraiment. Un agent rédacteur écrit la synthèse et les priorités ; le code garde les chiffres et refuse tout ID inventé.
 - **Contrainte de conception** : le pipeline de base doit fonctionner avec le modèle le plus faible de l'équipe (`qwen3.5:4b`). Une seule tâche courte par appel au modèle.
 - **Avant d'écrire du code, lis [`docs/CONTRAT.md`](docs/CONTRAT.md)** (figé) : stack, modèles de données, interface des modules d'axe, client LLM.
 
@@ -19,12 +19,13 @@ Nous construisons **notre propre outil d'audit agentique** : il reçoit un dép�
 | Action | Commande |
 | --- | --- |
 | Installer | `pip install -r requirements.txt` |
-| Lancer un audit | `python audit.py <chemin-du-depot> [--axes accessibilite,securite,greenit] [--enqueteur]` |
+| Lancer un audit | `python audit.py <chemin-du-depot> [--axes accessibilite,securite,greenit] [--enqueteur \| --sans-enqueteur]` |
 | Lancer un audit sans LLM (scanners seuls) | `AUDIT_LLM=aucun python audit.py <chemin-du-depot>` |
 | Lancer les tests | `python -m pytest` |
+| Vérifier un rapport (3 constats au hasard, ou `--tous`) | `python verifier_rapport.py <chemin-du-depot>` |
 | Configurer son modèle | Variables `AUDIT_LLM` (`claude-cli` \| `codex-cli` \| `gemini-api` \| `ollama` \| `aucun`), `AUDIT_MODELE`, `GEMINI_API_KEY`, `OLLAMA_URL`, exportées ou dans `local.env` (ignoré par Git, jamais commité) |
 
-Tant que P4 n'a pas poussé le squelette, ces commandes n'existent pas encore : teste ton module d'axe avec `pytest` sur `tests/fixtures/`.
+Pour tester ton module d'axe seul : `AUDIT_LLM=aucun python audit.py ../audit-finale --axes <axe>`, puis `pytest` sur `tests/fixtures/`.
 
 ## Carte du dépôt et responsables
 

@@ -188,7 +188,8 @@ class Ollama(Backend):
             "format": schema,
             "stream": False,
             "think": False,
-            "options": {"temperature": 0, "num_ctx": 8192},
+            # num_predict borne la réponse : un petit modèle contraint par un schéma peut boucler sans fin.
+            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 2048},
         }
         rep = _post_json(f"{self.config.ollama_url}/api/chat", corps, DELAI_OLLAMA)
         contenu = (rep.get("message") or {}).get("content", "")

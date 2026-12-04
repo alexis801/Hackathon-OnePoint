@@ -1,0 +1,6 @@
+:root { --gris-clair: #bbbbbb; }
+body { background: #ffffff; color: #222; }
+.discret { color: var(--gris-clair); }
+.bouton { color: #ffffff; background-color: #f5a623; }
+.titre-geant { color: #949494; font-size: 32px; }
+a:focus { outline: none; }

@@ -1,0 +1,4 @@
+body { background: #ffffff; color: #222222; }
+.bouton { color: #ffffff; background-color: #1a5fb4; }
+.entete a { color: #ffffff; }
+a:focus { outline: none; box-shadow: 0 0 0 3px #1a5fb4; }
