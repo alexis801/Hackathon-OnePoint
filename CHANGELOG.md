@@ -4,6 +4,13 @@ Ce journal suit le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0
 
 ## [Non publié]
 
+### Axe green IT (P3)
+
+- Ajouté : module `auditeur/axes/greenit.py` (registre `REGLES` isolé par `try/except`, helpers `_candidat`, analyse HTML par `html.parser`, lecture des en-têtes PNG/JPEG/GIF/BMP, analyse légère du JavaScript), documenté dans `docs/greenit.md`.
+- Ajouté : 24 règles alignées sur le RGESN 2024 : médias lourds, inutilisés ou mal formatés, images surdimensionnées, dépendances inutilisées ou lourdes, compression et cache absents, polling, requêtes à chaque frappe ou dans une boucle, `SELECT *` sans limite, polices, services tiers, scripts bloquants, lecture automatique, défilement infini, lazy loading, écouteurs coûteux, capteurs, dossiers générés, poids par page, appels à des modèles d'IA.
+- Ajouté : `CONSIGNE_JUGE` (vrai problème par défaut, faux positifs listés : testée avec qwen3.5:4b) et `CONSIGNE_ENQUETEUR`.
+- Ajouté : fixtures `tests/fixtures/green-*/` (dont `green-sain/`, qui ne doit produire aucun candidat) et tests sans réseau ; les médias lourds sont fabriqués par les tests au lieu d'être versionnés.
+
 ### Axe sécurité (P2)
 
 - Ajouté : socle du module `auditeur/axes/securite.py` (registre `REGLES` dont chaque règle est isolée par `try/except`, helper `_candidat` qui masque toujours `extrait` et `indice`, `masquer_secret` au format `abcd****`), documenté dans `docs/securite.md`.
