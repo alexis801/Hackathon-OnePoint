@@ -41,6 +41,7 @@ Interface exacte : [`docs/CONTRAT.md`](CONTRAT.md) §2 (module d'axe) et §3 (`C
 | `_arguments(lignes, i, debut, ext)` | `(arguments, suite)` d'un appel dont la parenthèse ouvrante précède `lignes[i][debut]`, suivi sur 5 lignes au plus ; `_premier_argument(arguments, ext)` coupe à la première virgule de niveau 0 |
 | `_est_constante(expression, ext)` | `True` si l'expression n'est faite que de littéraux sans interpolation (`""`, `'ls'`, `["a", 1]`) ; `False` dès qu'une variable, un appel, `${}`, une f-string ou `$x` PHP y entre |
 | `_gravite_injection(fichier, lignes, i, valeur)` | `(sévérité, source, complément d'indice)` pour une injection : `critique` si une entrée utilisateur est dans la valeur ou proche, sinon `majeure`, plafonnée à `majeure` dans un fichier de test |
+| `_est_commentaire(ligne)`, `_est_dockerfile(nom)`, `_est_compose(nom)` | Helpers des règles de configuration : ligne de commentaire entière (`//`, `/*`, `*`, `#`, `;`…), `Dockerfile`/`Containerfile`/`Dockerfile.*`/`*.dockerfile`, `docker-compose*.yml`/`compose*.yaml` |
 
 ## 4. Ajouter une règle
 
@@ -79,6 +80,11 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 | `sec.sql-concat` | Requête SQL construite avec une variable : concaténation (`+`, `.` en PHP), template literal `${}`, f-string, `%` ou `.format()` Python, interpolation PHP `"$id"`, `sprintf("…%s", x)` | critique si une entrée utilisateur est visible (ligne ou 10 lignes au-dessus), sinon majeure ; majeure au plus dans un fichier de test | non | OWASP A03, CWE-89 | `sec-sql-concat/` + syntaxes dans `tmp_path` |
 | `sec.xss` | Rendu HTML non échappé d'une valeur dynamique : `innerHTML`/`outerHTML =`, `document.write`, `insertAdjacentHTML`, `dangerouslySetInnerHTML`, `v-html`, `<%-` EJS, `\|safe`, `{{{ }}}`, `echo $_GET` PHP | majeure | non | OWASP A03, CWE-79 | `sec-xss/` + syntaxes dans `tmp_path` |
 | `sec.exec-commande` | Commande ou code exécuté avec une valeur dynamique : `exec`/`execSync`/`execFile`/`spawn(…, {shell: true})` de `child_process`, `eval`, `new Function`, `os.system`, `os.popen`, `subprocess(…, shell=True)`, `system`/`shell_exec`/`passthru`/backticks PHP | critique si une entrée utilisateur est visible, sinon majeure ; majeure au plus dans un fichier de test | non | OWASP A03, CWE-78 (commande), CWE-95 (`eval`) | `sec-exec-commande/` + syntaxes dans `tmp_path` |
+| `sec.chemin-entree` | Fichier lu ou envoyé avec un chemin venu de l'entrée utilisateur : `readFile*`, `createReadStream`, `res.sendFile`, `res.download`, `open`, `send_file`, `include`/`require`/`file_get_contents`/`fopen` PHP | critique si le chemin est l'entrée telle quelle ou un `include` PHP, sinon majeure ; majeure au plus dans un fichier de test | non | OWASP A01, CWE-22 | `sec-chemin-entree/` + cas dans `tmp_path` |
+| `sec.cors-ouvert` | CORS ouvert à toutes les origines : `Access-Control-Allow-Origin: *` (code, `.conf`, `.htaccess`), `cors()` sans options, `origin: '*'` ou `origin: true`, Flask `CORS(app)` sans `origins`, `CORS_ALLOW_ALL_ORIGINS = True` | majeure si des credentials sont autorisés dans le même fichier, sinon mineure | non | OWASP A05, CWE-942 | `sec-cors-ouvert/` + cas dans `tmp_path` |
+| `sec.cookie-sans-httponly` | `res.cookie` sans options ou sans `httpOnly: true` (options lues sur 5 lignes), `httpOnly`/`secure: false` explicites, `set_cookie` sans `httponly=True`, `SESSION_COOKIE_HTTPONLY`/`SECURE = False`, cookie de session écrit par `document.cookie` | majeure si le nom évoque une session (`session`, `sid`, `token`, `auth`, `jwt`), sinon mineure | non | OWASP A05 / A07, CWE-1004 (CWE-614 pour `secure`) | `sec-cookie-sans-httponly/` + cas dans `tmp_path` |
+| `sec.docker-root` | Étape finale d'un Dockerfile sans `USER` ou avec `USER root`/`0` ; `privileged: true` ou `user: root` dans un compose | mineure (Dockerfile, `user: root`), majeure (`privileged: true`) | non | OWASP A05, CWE-250 | `sec-docker-root/` + cas dans `tmp_path` |
+| `sec.debug-actif` | `DEBUG = True` (`settings*.py`, `config*.py`), `app.debug = True`, `app.run(debug=True)`, `FLASK_DEBUG`/`APP_DEBUG` actifs dans un Dockerfile ou un YAML, `ini_set('display_errors', 1)`, `display_errors = On` | majeure | non | OWASP A05, CWE-489 | `sec-debug-actif/` + cas dans `tmp_path` |
 
 ## 7. Fiches
 
@@ -283,6 +289,131 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
   ```
 
   **Correction** : appeler le programme sans shell avec un tableau d'arguments, `execFile("ping", ["-c", "1", hote], …)`, après avoir validé `hote` (liste blanche ou expression régulière d'adresse).
+  ````
+
+### sec.chemin-entree
+
+- **Fichiers examinés** : JS/TS (`.js .mjs .cjs .jsx .ts .tsx .vue .svelte`), Python et PHP.
+- **Méthode** : préfiltre en minuscules (`readfile`, `createreadstream`, `sendfile`, `download`, `open`, `send_file`, `include`, `require`, `file_get_contents`), puis recherche de l'appel sur le **code seul** de la ligne (`_code_seul`) et lecture de son premier argument (`_arguments`, 5 lignes au plus ; `include 'x';` PHP sans parenthèses lu jusqu'au `;`). Le chemin est signalé s'il contient une entrée utilisateur (`_SOURCES_UTILISATEUR`), ou une variable **affectée depuis une entrée utilisateur dans les 10 lignes au-dessus** (`const nom = req.params.nom`, `$f = $_POST['f']`, `nom = request.args.get("nom")`).
+- **Usages signalés** : `fs.readFile`, `readFileSync`, `createReadStream`, `res.sendFile`, `res.download` (JS) ; `open(`, `send_file(` (Python) ; `include`, `require` (`_once`), `file_get_contents`, `fopen`, `readfile` (PHP).
+- **Sévérité** (`certain=False`) : `critique` quand le chemin **est** l'entrée telle quelle (`fs.readFile(req.query.nom)`, `send_file(request.args["chemin"])`, ou la variable seule) : un chemin absolu (`/etc/passwd`) suffit, sans même `../`, donc lecture de n'importe quel fichier ; `critique` aussi pour un `include`/`require` PHP (inclusion de fichier, qui peut mener à l'exécution de code). `majeure` quand l'entrée est combinée à un dossier (`path.join(__dirname, "uploads", nom)`, `"./uploads/" + f`) : `path.join` **ne protège pas** (`../../etc/passwd` sort du dossier), mais l'attaque demande un `../` que des proxys ou des routeurs filtrent parfois ; le juge confirme. Plafonnée à `majeure` dans un fichier de test.
+- **Faux positifs évités** : chemin littéral (`open("config.json")`) ; nom réduit par `basename(` ou `secure_filename(` (dans l'argument ou dans l'affectation de la variable) ; `res.sendFile(nom, { root: … })` (refuse de sortir du dossier racine) ; `send_from_directory(` (pas cherché : il confine au dossier) ; appel dans une chaîne ou un commentaire ; `require(…)` en JS (module, pas un fichier lu).
+- **Limites** : source à plus de 10 lignes ou venue d'une autre fonction (paramètre `nom` d'une fonction utilitaire) non vue ; contrôle fait ailleurs (`if (!chemin.startsWith(base))` après `path.resolve`) non reconnu : signalé, le juge tranche ; non couverts : `fs.promises.open`, `os.path.join` passé à `Path(…).read_text()`, `express.static` avec des options dangereuses, Zip Slip.
+- **Exemple de constat** :
+
+  ````markdown
+  ### SEC-003 · Chemin de fichier construit depuis l'entrée utilisateur · critique
+
+  **Emplacement** : `server.js:7`
+
+  **Problème** : le paramètre `nom` de l'URL est passé tel quel à `fs.readFile` ; `GET /fichier?nom=/etc/passwd` lit n'importe quel fichier du serveur.
+
+  **Preuve** :
+  ```js
+  fs.readFile(req.query.nom, "utf8", (err, data) => res.send(data));
+  ```
+
+  **Correction** : ne garder que le nom (`path.basename`) et lire dans un dossier fixe, ou vérifier que `path.resolve(base, nom)` commence par `base`.
+  ````
+
+### sec.cors-ouvert
+
+- **Fichiers examinés** : `EXTENSIONS_CODE`, `*.conf` (nginx, Apache) et `.htaccess`.
+- **Méthode** : préfiltre en minuscules (`access-control-allow-origin`, `cors`, `origin`), lignes de commentaire sautées, un candidat par ligne. Motifs : en-tête `Access-Control-Allow-Origin` suivi de `*` (`res.setHeader(…, "*")`, `header('…: *')` PHP, `headers['…'] = '*'`, `add_header … *;`) ; `cors()` sans argument (sur le code seul) ; `origin: '*'` ou `origin: true` (reflète toute origine) ; Python : `CORS(app)` sans `origins` ni `resources`, `origins="*"`, `CORS_ALLOW_ALL_ORIGINS = True` / `CORS_ORIGIN_ALLOW_ALL = True` (django-cors-headers).
+- **Sévérité** : `majeure` si **le même fichier** autorise les credentials (`credentials: true`, `Access-Control-Allow-Credentials`, `supports_credentials=True`, `CORS_ALLOW_CREDENTIALS = True`) : un site tiers lit alors les réponses avec les cookies de la victime ; sinon `mineure` (API publique possible). L'indice le précise.
+- **Faux positifs évités** : origine précise (`cors({ origin: 'https://…' })`, liste d'origines, `CORS(app, origins=[…])`, `resources={…: {"origins": "https://…"}}`), en-tête avec une origine précise, ligne commentée (`// app.use(cors());`).
+- **Limites** : credentials activés dans un autre fichier que l'ouverture → `mineure` (le juge peut remonter) ; origine reflétée à la main (`res.setHeader("Access-Control-Allow-Origin", req.headers.origin)`, `$http_origin` nginx) et liste blanche par regex mal ancrée non détectées ; `cors()` réparti sur deux lignes (`cors(\n)`) non vu.
+- **Exemple de constat** :
+
+  ````markdown
+  ### SEC-004 · CORS ouvert à toutes les origines · majeure
+
+  **Emplacement** : `server.js:7`
+
+  **Problème** : toutes les origines sont autorisées alors que le même serveur envoie `Access-Control-Allow-Credentials: true` ; une page tierce peut appeler l'API avec la session de la victime.
+
+  **Preuve** :
+  ```js
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  ```
+
+  **Correction** : lister les origines autorisées (`cors({ origin: ["https://app.exemple.fr"], credentials: true })`).
+  ````
+
+### sec.cookie-sans-httponly
+
+- **Fichiers examinés** : JS/TS et Python.
+- **Méthode** : préfiltre en minuscules (`cookie`, `httponly`), lignes de commentaire sautées. Cas signalés :
+  - `res.cookie(nom, valeur)` **sans options**, ou dont les options (lues jusqu'à la parenthèse fermante, **5 lignes au plus**) n'ont pas `httpOnly: true` ; options avec `httpOnly: true` mais `secure: false` (CWE-614) ;
+  - `httpOnly: false` ou `secure: false` explicites ailleurs (configuration `express-session`, `cookie-session`) ; les lignes d'options d'un `res.cookie` déjà examiné ne sont pas signalées une seconde fois ;
+  - Python : `set_cookie(` sans `httponly=True` (ou avec `secure=False`), `SESSION_COOKIE_HTTPONLY = False`, `SESSION_COOKIE_SECURE = False` (Django, `app.config[…]` Flask) ;
+  - `document.cookie = "session…=…"` : un cookie écrit par JavaScript ne peut pas être HttpOnly ; signalé seulement si le nom évoque une session.
+- **Sévérité** : `majeure` si le nom du cookie (ou, pour `httpOnly: false`, les 5 lignes au-dessus) évoque une session ou une authentification (`session`, `sess`, `sid`, `token`, `auth`, `jwt`) : un XSS suffit alors à voler la session ; sinon `mineure` (préférence, thème). `SESSION_COOKIE_* = False` est toujours `majeure`. Référence `OWASP A05 / A07, CWE-1004`, ou `CWE-614` quand seul `secure` est en cause.
+- **Faux positifs évités** : `res.cookie('sid', v, { httpOnly: true, secure: true, sameSite: 'lax' })`, options multi-lignes avec `httpOnly: true`, `set_cookie(…, httponly=True, secure=True)`, `SESSION_COOKIE_HTTPONLY = True`, `document.cookie = "theme=…"`.
+- **Limites** : options passées par une variable (`res.cookie('sid', v, options)`) non vérifiées (pas signalées) ; `express-session` sans bloc `cookie` (HttpOnly par défaut, mais `secure` absent) non signalé ; non couverts : `setcookie()` PHP, `ctx.cookies.set` (Koa, HttpOnly par défaut), `Set-Cookie` écrit à la main, `SameSite` absent.
+- **Exemple de constat** :
+
+  ````markdown
+  ### SEC-005 · Cookie sans HttpOnly ou sans Secure · majeure
+
+  **Emplacement** : `server.js:6`
+
+  **Problème** : le cookie de session `sid` est posé sans options : il est lisible par JavaScript (un XSS vole la session) et part aussi en HTTP non chiffré.
+
+  **Preuve** :
+  ```js
+  res.cookie("sid", creerSession(req.body.login));
+  ```
+
+  **Correction** : `res.cookie("sid", valeur, { httpOnly: true, secure: true, sameSite: "lax" })`.
+  ````
+
+### sec.docker-root
+
+- **Fichiers examinés** : `Dockerfile`, `Containerfile`, `Dockerfile.*`, `*.dockerfile` ; `docker-compose*.yml`/`.yaml` et `compose*.yml`/`.yaml`.
+- **Méthode** : Dockerfile parcouru ligne par ligne ; chaque `FROM` ouvre une étape et oublie les `USER` précédents. Seule **l'étape finale** compte (c'est l'image livrée) : signalée si elle n'a aucun `USER`, ou si son dernier `USER` vaut `root` ou `0` (`0:0` compris). `ligne` = celle du dernier `FROM` ; l'indice cite la ligne du `USER root`. Compose : `privileged: true` et `user: root` / `user: "0"` (lignes commentées ignorées).
+- **Sévérité** : `mineure` pour un conteneur en root (mauvaise pratique : aggrave une faille applicative, sans chemin d'attaque à lui seul) ; `majeure` pour `privileged: true` (accès aux périphériques de l'hôte : une compromission du conteneur devient celle de la machine).
+- **Faux positifs évités** : Dockerfile multi-étapes avec `USER node` dans l'étape finale (un `USER` dans l'étape de build ne compte pas, l'inverse non plus) ; `USER 1000:1000` ; compose avec `privileged: false` ou `user: "1000:1000"`.
+- **Limites** : image de base qui fixe déjà un utilisateur non root (ex. `nginxinc/nginx-unprivileged`, `distroless:nonroot`) : signalée quand même, le juge tranche ; `USER $VAR` non résolu (pris pour non root) ; non couverts : `cap_add: ALL`, `network_mode: host`, montage de `/var/run/docker.sock`, `securityContext` Kubernetes.
+- **Exemple de constat** :
+
+  ````markdown
+  ### SEC-006 · Conteneur exécuté en root · mineure
+
+  **Emplacement** : `api/Dockerfile.prod:6`
+
+  **Problème** : l'étape finale (`FROM node:20-alpine`) n'a pas d'instruction `USER` ; le `USER node` de l'étape de build ne s'applique pas à l'image livrée, qui tourne donc en root.
+
+  **Preuve** :
+  ```dockerfile
+  FROM node:20-alpine
+  ```
+
+  **Correction** : ajouter `USER node` après la copie des fichiers dans l'étape finale.
+  ````
+
+### sec.debug-actif
+
+- **Fichiers examinés** : `.py`, `.php`, `.ini`, `.htaccess`, `.yml`/`.yaml` et Dockerfile. **Exclus** : les `.env*` (déjà signalés par `sec.fichier-sensible`) et les fichiers de test (`_est_fichier_test`).
+- **Méthode** : préfiltre en minuscules (`debug`, `display_errors`, `.run(`), lignes de commentaire sautées. Motifs : `DEBUG = True` en début de ligne dans `settings*.py` ou `config*.py` ; `app.debug = True`, `app.config['DEBUG'] = True` ; `app.run(…debug=True…)` (arguments lus sur 5 lignes) ; `FLASK_DEBUG` ou `APP_DEBUG` à `1`/`true`/`on` (`ENV FLASK_DEBUG=1`, `- APP_DEBUG=true`, `FLASK_DEBUG: 1`) dans un Dockerfile ou un YAML ; `ini_set('display_errors', 1)` ; `display_errors = On` (`php.ini`, `php_flag` dans `.htaccess`).
+- **Sévérité** : `majeure` (échelle de `audit-securite` : debug actif) : pages d'erreur avec traces, variables et configuration, et console interactive Werkzeug qui exécute du Python.
+- **Faux positifs évités** : `DEBUG = os.environ.get(…)`, `debug=False`, `FLASK_DEBUG=0`, `display_errors = Off`, `DEBUG = True` hors `settings*`/`config*` (constante locale), motif dans une chaîne (`print("app.debug = True")`), fichiers de test et `.env*`.
+- **Limites** : un `settings.py` de développement (`settings/dev.py` n'est pas couvert, `settings_dev.py` l'est) est signalé : le juge rabaisse (« configuration présente seulement dans un fichier de développement », voir `CONSIGNE_JUGE`) ; non couverts : `NODE_ENV=development`, `app.use(errorHandler())`, `WP_DEBUG`, Spring `debug=true`, `--inspect` Node exposé.
+- **Exemple de constat** :
+
+  ````markdown
+  ### SEC-007 · Mode debug actif · majeure
+
+  **Emplacement** : `app.py:6`
+
+  **Problème** : l'application Flask est lancée avec `debug=True` sur toutes les interfaces ; une erreur affiche la console Werkzeug, qui permet d'exécuter du code sur le serveur.
+
+  **Preuve** :
+  ```python
+  app.run(host="0.0.0.0", debug=True)
+  ```
+
+  **Correction** : `app.run(debug=os.environ.get("FLASK_DEBUG") == "1")`, désactivé par défaut.
   ````
 
 ## 8. Consignes LLM

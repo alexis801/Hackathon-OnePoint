@@ -255,6 +255,11 @@ def test_chaque_regle_apparait_dans_verifications():
     assert "requêtes SQL construites par concaténation ou interpolation" in texte
     assert "rendu HTML non échappé d'une valeur dynamique" in texte
     assert "exécution de commande ou de code avec une valeur dynamique" in texte
+    assert "chemin de fichier construit depuis l'entrée utilisateur" in texte
+    assert "CORS ouvert à toutes les origines" in texte
+    assert "cookies sans HttpOnly ou Secure" in texte
+    assert "conteneurs en root ou privilégiés" in texte
+    assert "mode debug actif" in texte
     assert len(res.verifications) >= len(securite.REGLES)
 
 
@@ -297,7 +302,7 @@ def test_fichier_illisible_va_dans_limites(monkeypatch):
 
 def test_duree_inferieure_a_5_secondes():
     debut = time.monotonic()
-    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN, SECRET, SQL, XSS, EXEC):
+    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN, SECRET, SQL, XSS, EXEC, CHEMIN, CORS, COOKIE, DOCKER, DEBUG):
         scanner(chemin)
     assert time.monotonic() - debut < 5
 
@@ -341,7 +346,8 @@ def test_regles_documentees():
     ids = identifiants_regles()
     assert {
         "sec.fichier-sensible", "sec.env-hors-gitignore", "sec.secret-en-dur", "sec.sql-concat",
-        "sec.xss", "sec.exec-commande",
+        "sec.xss", "sec.exec-commande", "sec.chemin-entree", "sec.cors-ouvert", "sec.cookie-sans-httponly",
+        "sec.docker-root", "sec.debug-actif",
     } <= ids
     doc = (RACINE / "docs" / "securite.md").read_text(encoding="utf-8")
     changelog = (RACINE / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -1049,3 +1055,164 @@ def test_xss_et_exec_commande_ligne_minifiee_rapide(tmp_path):
     assert time.monotonic() - debut < 2
     assert set(xss(res)) == {("app.js", 1)} and set(exec_commande(res)) == {("app.js", 1)}
     assert all(len(c.extrait) <= securite.LONGUEUR_EXTRAIT for c in res.candidats)
+
+
+# --- Règles de configuration : chemin, CORS, cookie, Docker, debug ---------------------------------
+
+CHEMIN = FIXTURES / "sec-chemin-entree"
+CORS = FIXTURES / "sec-cors-ouvert"
+COOKIE = FIXTURES / "sec-cookie-sans-httponly"
+DOCKER = FIXTURES / "sec-docker-root"
+DEBUG = FIXTURES / "sec-debug-actif"
+
+
+def trouves(res: ResultatScan, regle: str) -> dict[tuple[str, int], str]:
+    return {(c.fichier, c.ligne): c.severite_proposee for c in res.candidats if c.regle == regle}
+
+
+# Ensemble exact (fichier, ligne) -> sévérité : tout autre appel des fixtures est un cas sain.
+ATTENDUS = {
+    "sec.chemin-entree": (CHEMIN, "OWASP A01, CWE-22", {
+        ("server.js", 7): "critique",  # fs.readFile(req.query.nom) : tel quel
+        ("server.js", 12): "majeure",  # res.download(path.join(…, nom)), nom = req.params.nom
+        ("server.js", 16): "majeure",  # createReadStream("./uploads/" + req.query.f)
+        ("app.py", 7): "majeure",  # open("/srv/data/" + nom), nom = request.args.get
+        ("app.py", 12): "critique",  # send_file(request.args["chemin"])
+        ("page.php", 2): "critique",  # include($_GET['page'] . '.php')
+        ("page.php", 4): "majeure",  # file_get_contents('uploads/' . $f)
+    }),
+    "sec.cors-ouvert": (CORS, "OWASP A05, CWE-942", {
+        ("server.js", 5): "majeure",  # cors() + Access-Control-Allow-Credentials
+        ("server.js", 7): "majeure",
+        ("api.js", 3): "mineure",  # origin: "*"
+        ("api.js", 4): "mineure",  # origin: true
+        ("nginx.conf", 3): "mineure",
+        ("app.py", 4): "majeure",  # CORS(app, supports_credentials=True)
+    }),
+    "sec.cookie-sans-httponly": (COOKIE, None, {
+        ("server.js", 6): "majeure",  # res.cookie("sid", …) sans options
+        ("server.js", 7): "mineure",  # theme, options sans httpOnly
+        ("server.js", 8): "majeure",  # auth_token, options sur plusieurs lignes sans httpOnly
+        ("server.js", 21): "majeure",  # express-session : httpOnly: false, secure: false
+        ("public/app.js", 2): "majeure",  # document.cookie = "session_id=…"
+        ("app.py", 3): "majeure",  # SESSION_COOKIE_HTTPONLY = False
+        ("app.py", 8): "majeure",  # set_cookie("token", …) sans httponly
+        ("settings.py", 1): "majeure",  # SESSION_COOKIE_SECURE = False
+    }),
+    "sec.docker-root": (DOCKER, "OWASP A05, CWE-250", {
+        ("Dockerfile", 1): "mineure",  # aucune instruction USER
+        ("api/Dockerfile.prod", 6): "mineure",  # USER seulement dans l'étape de build
+        ("worker.dockerfile", 1): "mineure",  # dernier USER = root
+        ("docker-compose.yml", 4): "majeure",  # privileged: true
+        ("docker-compose.yml", 7): "mineure",  # user: root
+    }),
+    "sec.debug-actif": (DEBUG, "OWASP A05, CWE-489", {
+        ("config/settings.py", 2): "majeure",
+        ("app.py", 3): "majeure",  # app.debug = True
+        ("app.py", 6): "majeure",  # app.run(…, debug=True)
+        ("Dockerfile", 2): "majeure",  # ENV FLASK_DEBUG=1
+        ("docker-compose.yml", 5): "majeure",  # APP_DEBUG=true
+        ("index.php", 2): "majeure",
+        ("php.ini", 1): "majeure",
+    }),
+}
+
+
+@pytest.mark.parametrize("regle", ATTENDUS)
+def test_regles_config_positifs_et_cas_sains(regle):
+    chemin, reference, attendus = ATTENDUS[regle]
+    res = scanner(chemin)
+    assert trouves(res, regle) == attendus
+    for c in res.candidats:
+        if c.regle == regle:
+            assert c.certain is False
+            assert c.correction_proposee and c.indice and c.extrait
+            assert c.reference == reference if reference else c.reference.startswith("OWASP A05 / A07, CWE-")
+
+
+def test_cookie_references():
+    refs = {(c.fichier, c.ligne): c.reference for c in scanner(COOKIE).candidats if c.regle == "sec.cookie-sans-httponly"}
+    assert refs[("settings.py", 1)] == "OWASP A05 / A07, CWE-614"
+    assert refs[("server.js", 6)] == "OWASP A05 / A07, CWE-1004"
+
+
+def test_debug_exclut_env_et_tests():
+    fichiers = {c.fichier for c in scanner(DEBUG).candidats if c.regle == "sec.debug-actif"}
+    assert ".env.local" not in fichiers
+    assert "tests/lancer.py" not in fichiers
+
+
+def _un(tmp_path, fichier: str, contenu: str, regle: str) -> dict[tuple[str, int], str]:
+    cible = tmp_path / fichier
+    cible.parent.mkdir(parents=True, exist_ok=True)
+    cible.write_text(contenu)
+    return trouves(scanner(tmp_path), regle)
+
+
+@pytest.mark.parametrize("fichier, contenu, attendu", [
+    # options de cookie sur plusieurs lignes
+    ("a.js", 'res.cookie("sid", v, {\n  httpOnly: true,\n  secure: true,\n});\n', {}),
+    ("a.js", 'res.cookie("sid", v, {\n  maxAge: 10,\n  secure: true,\n});\n', {("a.js", 1): "majeure"}),
+    ("a.js", 'res.cookie("pref", v, {\n  httpOnly: true,\n  secure: false,\n});\n', {("a.js", 1): "mineure"}),
+    ("a.js", 'res.cookie("sid", v, options);\n', {}),  # options dans une variable : invérifiable
+    ("a.js", 'document.cookie = "theme=clair";\n', {}),
+    ("a.py", 'r.set_cookie("sessionid", v, httponly=True, secure=False)\n', {("a.py", 1): "majeure"}),
+])
+def test_cookie_cas(tmp_path, fichier, contenu, attendu):
+    assert _un(tmp_path, fichier, contenu, "sec.cookie-sans-httponly") == attendu
+
+
+@pytest.mark.parametrize("contenu, attendu", [
+    ("FROM node:20 AS build\nRUN x\nFROM node:20-alpine\nUSER node\n", {}),
+    ("FROM node:20 AS build\nUSER node\nFROM node:20-alpine\nCMD x\n", {("Dockerfile", 3): "mineure"}),
+    ("FROM node:20\nUSER node\nUSER 0:0\n", {("Dockerfile", 1): "mineure"}),
+    ("FROM node:20\nUSER 1000:1000\n", {}),
+    ("# pas d'image\nRUN x\n", {}),
+])
+def test_docker_multi_etapes(tmp_path, contenu, attendu):
+    assert _un(tmp_path, "Dockerfile", contenu, "sec.docker-root") == attendu
+
+
+@pytest.mark.parametrize("fichier, contenu, attendu", [
+    ("a.js", 'app.use(cors({ origin: "https://app.exemple.fr" }));\n', {}),
+    ("a.js", "app.use(cors({ origin: '*', credentials: true }));\n", {("a.js", 1): "majeure"}),
+    ("a.js", "app.use(cors({\n  origin: true,\n}));\n", {("a.js", 2): "mineure"}),
+    ("a.php", "<?php header('Access-Control-Allow-Origin: *');\n", {("a.php", 1): "mineure"}),
+    ("a.py", "resp.headers['Access-Control-Allow-Origin'] = '*'\n", {("a.py", 1): "mineure"}),
+    ("a.py", "CORS(app, resources={r'/api/*': {'origins': 'https://a.fr'}})\n", {}),
+    ("a.py", "CORS_ALLOW_ALL_ORIGINS = True\n", {("a.py", 1): "mineure"}),
+])
+def test_cors_cas(tmp_path, fichier, contenu, attendu):
+    assert _un(tmp_path, fichier, contenu, "sec.cors-ouvert") == attendu
+
+
+@pytest.mark.parametrize("fichier, contenu, attendu", [
+    ("a.js", 'fs.readFile(path.join("docs", "aide.md"), cb);\n', {}),
+    ("a.js", "const f = req.query.f;\nres.sendFile(f);\n", {("a.js", 2): "critique"}),
+    ("a.js", "res.sendFile(`${__dirname}/up/${req.params.f}`);\n", {("a.js", 1): "majeure"}),
+    ("a.py", "f = secure_filename(request.args['f'])\nopen(f)\n", {}),
+    ("tests/a.spec.js", "fs.readFileSync(req.query.f);\n", {("tests/a.spec.js", 1): "majeure"}),
+    ("a.js", "const f = req.query.f;\n" + "x();\n" * 12 + "fs.readFileSync(f);\n", {}),  # source trop loin
+])
+def test_chemin_cas(tmp_path, fichier, contenu, attendu):
+    assert _un(tmp_path, fichier, contenu, "sec.chemin-entree") == attendu
+
+
+@pytest.mark.parametrize("fichier, contenu, attendu", [
+    ("settings.py", 'DEBUG = os.environ.get("DEBUG") == "1"\n', {}),
+    ("settings.py", "# DEBUG = True\n", {}),
+    ("main.py", "DEBUG = True\n", {}),  # hors settings*/config*
+    ("main.py", 'app.run(\n    host="0.0.0.0",\n    debug=True,\n)\n', {("main.py", 1): "majeure"}),
+    ("main.py", 'print("app.debug = True")\n', {}),
+    ("deploy.yml", "env:\n  FLASK_DEBUG: 1\n", {("deploy.yml", 2): "majeure"}),
+    (".env", "APP_DEBUG=true\n", {}),
+])
+def test_debug_cas(tmp_path, fichier, contenu, attendu):
+    assert _un(tmp_path, fichier, contenu, "sec.debug-actif") == attendu
+
+
+def test_regles_config_fichier_illisible(monkeypatch):
+    inv = Inventaire(DOCKER)
+    monkeypatch.setattr(inv, "lire", lambda f: "")
+    res = securite.trouver_candidats(inv)
+    assert any("Dockerfile" in l and "illisible" in l for l in res.limites)
