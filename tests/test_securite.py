@@ -20,6 +20,7 @@ SENSIBLE = FIXTURES / "sec-fichier-sensible"
 ENV_POSITIF = FIXTURES / "sec-env-hors-gitignore" / "positif"
 ENV_SAIN = FIXTURES / "sec-env-hors-gitignore" / "sain"
 SECRET = FIXTURES / "sec-secret-en-dur"
+SQL = FIXTURES / "sec-sql-concat"
 
 
 @pytest.fixture(autouse=True)
@@ -176,6 +177,7 @@ def test_chaque_regle_apparait_dans_verifications():
     texte = "\n".join(res.verifications)
     assert "fichiers sensibles commités" in texte
     assert ".env couvert par le .gitignore" in texte
+    assert "requêtes SQL construites par concaténation ou interpolation" in texte
     assert len(res.verifications) >= len(securite.REGLES)
 
 
@@ -218,7 +220,7 @@ def test_fichier_illisible_va_dans_limites(monkeypatch):
 
 def test_duree_inferieure_a_5_secondes():
     debut = time.monotonic()
-    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN, SECRET):
+    for chemin in (SENSIBLE, ENV_POSITIF, ENV_SAIN, SECRET, SQL):
         scanner(chemin)
     assert time.monotonic() - debut < 5
 
@@ -260,7 +262,7 @@ def identifiants_regles() -> set[str]:
 
 def test_regles_documentees():
     ids = identifiants_regles()
-    assert {"sec.fichier-sensible", "sec.env-hors-gitignore", "sec.secret-en-dur"} <= ids
+    assert {"sec.fichier-sensible", "sec.env-hors-gitignore", "sec.secret-en-dur", "sec.sql-concat"} <= ids
     doc = (RACINE / "docs" / "securite.md").read_text(encoding="utf-8")
     changelog = (RACINE / "CHANGELOG.md").read_text(encoding="utf-8")
     manquants_doc = sorted(i for i in ids if i not in doc)
@@ -488,3 +490,174 @@ def test_gitleaks_en_erreur_repli_sur_regex(monkeypatch, exception, code):
     res = scanner(SECRET)
     assert any("gitleaks" in l and "repli sur regex" in l for l in res.limites)
     assert set(secrets_en_dur(res)) == set(SECRETS_FIXTURE)
+
+
+# --- sec.sql-concat ------------------------------------------------------------------------------
+
+# (fichier, ligne) -> sévérité proposée attendue dans la fixture commitée.
+SQL_FIXTURE = {
+    ("routes/users.js", 8): "majeure",  # concaténation, aucune entrée utilisateur proche
+    ("routes/users.js", 14): "majeure",  # template literal sur plusieurs lignes
+    ("routes/users.js", 20): "critique",  # + req.params.id
+    ("routes/users.js", 26): "critique",  # `${nom}`, nom lu dans req.query
+    ("routes/users.js", 31): "critique",  # concaténation poursuivie à la ligne suivante
+    ("app.py", 14): "majeure",  # .format()
+    ("app.py", 15): "majeure",  # "UPDATE " + table + " SET …"
+    ("app.py", 22): "critique",  # f-string, request.args
+    ("app.py", 30): "critique",  # opérateur %
+    ("db.php", 5): "critique",  # "… $id"
+    ("db.php", 6): "critique",  # "…" . $_GET['id']
+    ("db.php", 7): "critique",  # sprintf("… '%s'", $_POST['nom'])
+    ("src/UserDao.java", 13): "majeure",
+    ("test/users.test.js", 3): "majeure",  # fichier de test : plafonné à majeure
+}
+
+
+def sql_concat(res: ResultatScan) -> dict[tuple[str, int], object]:
+    return {(c.fichier, c.ligne): c for c in res.candidats if c.regle == "sec.sql-concat"}
+
+
+def test_sql_concat_positifs_et_cas_sains():
+    """Ensemble exact : chaque positif est trouvé, aucun cas sain de la fixture n'est signalé."""
+    trouves = sql_concat(scanner(SQL))
+    assert set(trouves) == set(SQL_FIXTURE)
+    for cle, severite in SQL_FIXTURE.items():
+        c = trouves[cle]
+        assert c.severite_proposee == severite, cle
+        assert c.certain is False  # le juge tranche
+        assert c.titre.startswith("Requête SQL construite")
+        assert "paramètre" in c.correction_proposee or "préparée" in c.correction_proposee
+        assert c.reference == "OWASP A03, CWE-89"
+
+
+@pytest.mark.parametrize("sain", ["README.md", "sain/requetes.ts"])
+def test_sql_concat_fichiers_sains(sain):
+    assert sain not in {f for f, _ in sql_concat(scanner(SQL))}
+
+
+def test_sql_concat_indices():
+    trouves = sql_concat(scanner(SQL))
+    assert "req.params.id concaténé dans une requête SQL" in trouves[("routes/users.js", 20)].indice
+    assert "template literal" in trouves[("routes/users.js", 26)].indice
+    assert "req.query.nom" in trouves[("routes/users.js", 26)].indice  # source à la ligne précédente
+    assert "req.body.email" in trouves[("routes/users.js", 31)].indice
+    assert "req.body.email" in trouves[("routes/users.js", 31)].extrait  # la ligne suivante est citée
+    assert "f-string" in trouves[("app.py", 22)].indice
+    assert "opérateur %" in trouves[("app.py", 30)].indice
+    assert ".format(" in trouves[("app.py", 14)].indice
+    assert "$id interpolé" in trouves[("db.php", 5)].indice
+    assert "$_GET['id'] concaténé" in trouves[("db.php", 6)].indice
+    assert "sprintf" in trouves[("db.php", 7)].indice
+    assert "fichier de test" in trouves[("test/users.test.js", 3)].indice
+
+
+@pytest.mark.parametrize("fichier, ligne", [
+    ("a.js", 'db.query("SELECT * FROM t WHERE id = " + id);'),
+    ("a.js", "db.query('SELECT nom, email FROM t WHERE nom = \"' + nom + '\"');"),
+    ("a.js", 'db.query(colonnes + " FROM t WHERE id = 1");'),
+    ("a.ts", "const q = `DELETE FROM t WHERE id = ${id}`;"),
+    ("a.vue", "api.query(`UPDATE t SET nom = '${nom}' WHERE id = 1`);"),
+    ("a.py", 'cur.execute(f"SELECT * FROM t WHERE id = {uid}")'),
+    ("a.py", "cur.execute(F'UPDATE t SET nom = {nom} WHERE id = 1')"),
+    ("a.py", 'q = f"""SELECT * FROM t WHERE id = {uid}"""'),
+    ("a.py", 'cur.execute("SELECT * FROM t WHERE id = %s" % uid)'),
+    ("a.py", 'cur.execute("SELECT * FROM t WHERE id = {}".format(uid))'),
+    ("a.py", "cur.execute(\"INSERT INTO t (nom) VALUES ('\" + nom + \"')\")"),
+    ("a.php", '$r = mysqli_query($c, "SELECT * FROM t WHERE id = {$id}");'),
+    ("a.php", '$r = mysqli_query($c, "DELETE FROM t WHERE id = " . $id);'),
+    ("a.php", "$r = mysqli_query($c, 'SELECT * FROM t WHERE id = ' . $id);"),
+    ("Repo.java", 'stmt.executeQuery("SELECT * FROM t WHERE id = " + id);'),
+    ("main.go", "db.Query(fmt.Sprintf(\"SELECT * FROM t WHERE nom = '%s'\", nom))"),
+    ("a.js", 'sql += " WHERE id = " + id;'),
+])
+def test_sql_concat_syntaxes(tmp_path, fichier, ligne):
+    (tmp_path / fichier).write_text("// fixture\n" + ligne + "\n")
+    trouves = sql_concat(scanner(tmp_path))
+    assert set(trouves) == {(fichier, 2)}
+    assert trouves[(fichier, 2)].severite_proposee == "majeure"  # aucune entrée utilisateur visible
+
+
+@pytest.mark.parametrize("fichier, ligne", [
+    ("a.js", 'db.query("SELECT * FROM t WHERE id = ?", [id]);'),
+    ("a.js", 'client.query("SELECT * FROM t WHERE id = $1", [id]);'),
+    ("a.py", 'cur.execute("SELECT * FROM t WHERE id = %s", (uid,))'),
+    ("a.py", 'cur.execute("SELECT * FROM t WHERE id = :id", {"id": uid})'),
+    ("a.py", 'q = f"SELECT * FROM t WHERE id = {{id}}"'),
+    ("a.js", 'const q = "SELECT * FROM t " + "WHERE id = 1";'),
+    ("a.js", 'const q = "SELECT * FROM t WHERE id = " + 42;'),
+    ("a.js", "const q = `SELECT * FROM t WHERE id = 1`;"),
+    ("a.js", "await sql`SELECT * FROM t WHERE id = ${id}`;"),
+    ("a.ts", "await SQL`SELECT * FROM t WHERE id = ${id}`;"),
+    ("a.ts", "await prisma.$queryRaw`SELECT * FROM t WHERE id = ${id}`;"),
+    ("a.js", '// db.query("SELECT * FROM t WHERE id = " + id);'),
+    ("a.js", ' * db.query("SELECT * FROM t WHERE id = " + id);'),
+    ("a.py", '# cur.execute(f"SELECT * FROM t WHERE id = {uid}")'),
+    ("a.php", "$r = $pdo->query('SELECT * FROM t WHERE id = $id');"),
+    ("a.php", '$sql = sprintf("SELECT * FROM t WHERE id = %d", $id);'),
+    ("a.js", 'sql += " WHERE id = 1";'),
+    ("a.js", 'q = q + " WHERE id = 1";'),
+    ("a.py", 'msg = "Select a file from the list, then choose where to go: " + nom'),
+    ("a.js", "const m = `Delete from cart: ${produit}`;"),
+    ("notes.md", 'db.query("SELECT * FROM t WHERE id = " + id);'),
+    ("requete.sql", "SELECT * FROM t WHERE id = ' + id + ';"),
+])
+def test_sql_concat_cas_sains(tmp_path, fichier, ligne):
+    (tmp_path / fichier).write_text(ligne + "\n")
+    assert not sql_concat(scanner(tmp_path))
+
+
+def test_sql_concat_chaines_sur_plusieurs_lignes(tmp_path):
+    (tmp_path / "a.py").write_text(
+        'def f(uid):\n'
+        '    """Select rows from the table where {uid} is given."""\n'
+        '    cur.execute(f"""\n'
+        '        SELECT * FROM t\n'
+        '        WHERE id = {uid}\n'
+        '    """)\n'
+        '    cur.execute("""\n'
+        '        SELECT * FROM t WHERE id = {uid}\n'
+        '    """)\n'
+    )
+    (tmp_path / "b.js").write_text(
+        "const a = sql`\n  SELECT * FROM t\n  WHERE id = ${id}\n`;\n"
+        "const b = `\n  SELECT * FROM t\n  WHERE id = ${id}\n`;\n"
+    )
+    assert set(sql_concat(scanner(tmp_path))) == {("a.py", 5), ("b.js", 7)}
+
+
+def test_sql_concat_source_proche_rend_critique(tmp_path):
+    lignes = ["const id = req.params.id;"] + ["// …"] * 9 + ['db.query("SELECT * FROM t WHERE id = " + id);']
+    (tmp_path / "a.js").write_text("\n".join(lignes) + "\n")
+    c = sql_concat(scanner(tmp_path))[("a.js", 11)]
+    assert c.severite_proposee == "critique"
+    assert "req.params.id" in c.indice
+    (tmp_path / "a.js").write_text("\n".join(lignes[:1] + ["// …"] + lignes[1:]) + "\n")  # 11 lignes d'écart
+    assert sql_concat(scanner(tmp_path))[("a.js", 12)].severite_proposee == "majeure"
+
+
+@pytest.mark.parametrize("ligne, source", [
+    ("const id = req.query.id;", "req.query.id"),
+    ("x = req.body['nom']", "req.body['nom']"),
+    ('uid = request.args.get("id")', 'request.args.get("id")'),
+    ("nom = request.form['nom']", "request.form['nom']"),
+    ("v = request.GET.get('q')", "request.GET.get('q')"),
+    ("$id = $_GET['id'];", "$_GET['id']"),
+    ("$n = $_POST['nom'];", "$_POST['nom']"),
+    ("const q = ctx.query.q;", "ctx.query.q"),
+    ("const b = ctx.request.body.nom;", "ctx.request.body.nom"),
+    ("@user = User.find(params[:id])", "params[:id]"),
+])
+def test_source_proche(ligne, source):
+    assert securite._source_proche([ligne], 0) == source
+
+
+def test_source_proche_rayon():
+    lignes = ["id = req.params.id", "a = 1", "b = 2", "db.query(q)"]
+    assert securite._source_proche(lignes, 3) == "req.params.id"
+    assert securite._source_proche(lignes, 3, rayon=2) is None
+    assert securite._source_proche(["const r = require('x');", "this.params[0]"], 1) is None
+
+
+def test_sql_concat_verification_sans_fichier(tmp_path):
+    res = scanner(tmp_path)
+    assert "requêtes SQL construites par concaténation ou interpolation : 0 fichiers examinés" in res.verifications
