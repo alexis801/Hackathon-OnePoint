@@ -10,6 +10,11 @@ Pour chaque règle de `auditeur/axes/securite.py`, la catégorie de l'[OWASP Top
 | `sec.sql-concat` | A03 Injection | CWE-89 Injection SQL |
 | `sec.xss` | A03 Injection | CWE-79 Cross-site scripting |
 | `sec.exec-commande` | A03 Injection | CWE-78 Injection de commande système ; CWE-95 Injection de code évalué (`eval`, `new Function`, `exec` Python) |
+| `sec.chemin-entree` | A01 Contrôle d'accès défaillant | CWE-22 Parcours de chemin (path traversal) |
+| `sec.cors-ouvert` | A05 Mauvaise configuration de sécurité | CWE-942 Politique cross-domain permissive |
+| `sec.cookie-sans-httponly` | A05 Mauvaise configuration de sécurité, A07 Identification et authentification de mauvaise qualité | CWE-1004 Cookie sensible sans HttpOnly ; CWE-614 Cookie sensible sans Secure |
+| `sec.docker-root` | A05 Mauvaise configuration de sécurité | CWE-250 Exécution avec des privilèges inutiles |
+| `sec.debug-actif` | A05 Mauvaise configuration de sécurité | CWE-489 Code de débogage actif |
 
 Remarques :
 
