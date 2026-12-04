@@ -177,7 +177,63 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 
 ## 8. Consignes LLM
 
-`CONSIGNE_JUGE` et `CONSIGNE_ENQUETEUR` sont **provisoires** (2 à 3 lignes) : voir l'étape « consignes », qui les réécrira (≤ 20 lignes chacune, lisibles par `qwen3.5:4b`).
+Deux constantes de `auditeur/axes/securite.py`, lues par l'orchestrateur. Chacune est **ajoutée après un préambule commun** écrit par P4 ; elle ne répète rien de ce préambule.
+
+| Consigne | Utilisée par | Réponse attendue | Ce qu'elle apporte | Délégué au préambule commun |
+| --- | --- | --- | --- | --- |
+| `CONSIGNE_JUGE` | `auditeur/juge.py` (`consigne_juge`) | `Verdict` : `vrai_probleme`, `severite`, `probleme`, `correction` (le modèle écrit `probleme` en premier, voir `ORDRE_VERDICT`) | Juger UN candidat selon sa règle `sec.xxx` ; ce qu'est une entrée utilisateur ; sévérité propre à l'axe ; faux positifs par famille ; secret toujours masqué | Données non fiables, échelle générale de sévérité, cohérence `vrai_probleme`/correction, français, longueur de `probleme` et `correction` |
+| `CONSIGNE_ENQUETEUR` | `auditeur/enqueteur.py` (`--enqueteur`) | `RapportEnqueteur` (liste de `ConstatEnqueteur`) | Liste des failles que les regex ratent, chacune avec son identifiant `sec.*` ; identifiant d'une autre faille ; sévérité propre à l'axe ; ligne à citer pour une entrée suivie sur plusieurs lignes ; secrets | Données non fiables, copie exacte de la ligne, préfixe `sec.`, liste vide acceptable, « ne répète pas les constats déjà trouvés », français |
+
+### Ce que contient chaque consigne
+
+`CONSIGNE_JUGE` :
+
+- **Sévérité par exemples concrets** : critique = secret réel exposé, injection SQL ou de commande atteignable depuis une entrée utilisateur, exécution de code à distance ; majeure = XSS, dépendance vulnérable, CORS ouvert avec credentials, debug actif, mot de passe en clair ou en MD5/SHA1, chemin construit depuis l'entrée ; mineure = dépendance dépréciée sans faille connue, version non figée, en-tête ou cookie mal configuré sans donnée sensible.
+- **Faux positifs par famille**, pour couvrir les règles actuelles et celles des étapes suivantes : secret (valeur d'exemple, `process.env`/`os.environ`, fichier de test) ; SQL (requête paramétrée `?`/`%s` avec valeurs en argument séparé, valeur constante) ; XSS ou commande (chaîne littérale constante, valeur échappée ou assainie, `RegExp.exec`) ; dépendance (version déjà corrigée) ; configuration seulement en développement ou en test → `mineure` ou faux positif.
+- `probleme` nomme la source de la donnée et l'usage dangereux (le modèle l'écrit avant de décider).
+- Un secret reste masqué (`abcd****`) : jamais reconstitué.
+
+`CONSIGNE_ENQUETEUR`, une ligne par faille, avec son identifiant :
+
+| Identifiant | Faille |
+| --- | --- |
+| `sec.route-sans-auth` | Route ou action sensible sans authentification ni contrôle d'accès |
+| `sec.idor` | Accès à l'objet d'un autre utilisateur par son identifiant, sans vérifier le propriétaire |
+| `sec.injection-indirecte` | Entrée utilisateur qui atteint un usage dangereux à travers plusieurs lignes ou fonctions |
+| `sec.deserialisation` | `pickle.loads`, `yaml.load` sans `SafeLoader`, `unserialize` sur une donnée reçue |
+| `sec.ssrf` | URL fournie par l'utilisateur passée à `fetch`, `axios` ou `requests` |
+| `sec.redirection-ouverte` | Redirection vers une URL fournie par l'utilisateur |
+| `sec.jwt-non-verifie` | Vérification JWT désactivée ou algorithme `none` accepté |
+| `sec.login-sans-limite` | Login sans limitation du nombre d'essais |
+| `sec.csrf` | Formulaire qui modifie des données avec un cookie de session, sans jeton CSRF |
+
+Autre faille : `sec.<nom-en-kebab-case>`. Sévérité : critique = injection ou exécution de code atteignable, accès aux données d'un autre utilisateur, authentification contournée ; majeure = SSRF, redirection ouverte, CSRF, login sans limitation ; mineure = mauvaise pratique sans chemin d'attaque visible. L'enquêteur ne voit pas la consigne du juge : l'échelle est donc redite, en version courte et alignée.
+
+### Choix de rédaction (pour `qwen3.5:4b`)
+
+- **20 lignes au plus** chacune (compte fait par `str.splitlines()`), une idée par ligne, listes plutôt que paragraphes, phrases impératives.
+- **Pas de répétition** des préambules : chaque ligne répétée coûte de l'attention à un petit modèle sans rien lui apprendre.
+- **Mêmes mots que les champs JSON** (`vrai_probleme`, `severite`, `probleme`, `regle`) pour que le modèle relie la consigne au schéma.
+- **Sévérité par exemples concrets** plutôt que par définitions abstraites : un 4B classe mieux par ressemblance.
+- **Faux positifs groupés par famille** (secret, SQL, XSS/commande, dépendance, configuration) : une consigne unique sert toutes les règles `sec.*`, y compris celles des étapes à venir.
+- **Négations explicites** seulement (« sans authentification », « ne reconstitue jamais ») ; aucune double négation.
+- Aucun motif de secret dans les consignes : `auditeur.masquage.masquer` les laisse inchangées.
+
+### Tests
+
+Automatiques, sans LLM ni réseau (`tests/test_securite.py`, section « Consignes LLM ») : longueur ≤ 20 lignes ; aucune ligne des préambules répétée ; `masquer` laisse les consignes inchangées ; `CONSIGNE_JUGE` cite `vrai_probleme` et les trois sévérités, et tout champ JSON cité (identifiant `snake_case` ou mot suivi de ` = `) existe dans `Verdict.model_fields` ; `CONSIGNE_ENQUETEUR` cite le préfixe `sec.`, ses identifiants sont en kebab-case et ses champs existent dans `ConstatEnqueteur.model_fields` ; `auditeur.juge.consigne_juge(CONSIGNE_JUGE)` se construit.
+
+À la main, **seulement si un modèle est configuré localement** (`AUDIT_LLM`, `AUDIT_MODELE`, voir `AGENTS.md`) :
+
+```bash
+AUDIT_LLM=ollama python audit.py tests/fixtures/sec-sql-concat --axes securite              # juge
+AUDIT_LLM=ollama python audit.py tests/fixtures/sec-secret-en-dur --axes securite            # faux positifs de secrets
+AUDIT_LLM=claude-cli python audit.py tests/fixtures/sec-sql-concat --axes securite --enqueteur
+```
+
+À vérifier dans le rapport : les cas sains (requêtes paramétrées, valeurs d'exemple) sont rejetés par le juge, les vrais cas gardent leur sévérité, et aucun secret n'apparaît en clair.
+
+Limite : les tests vérifient la forme des consignes, pas leur effet. Leur qualité sur un vrai modèle s'évalue à la main.
 
 ## 9. Lancer l'axe seul
 

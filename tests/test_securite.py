@@ -58,6 +58,79 @@ def test_interface_du_module():
         assert c.regle.startswith("sec.")
 
 
+# --- Consignes LLM (docs/securite.md §8) ------------------------------------------------
+
+CONSIGNES = {"CONSIGNE_JUGE": securite.CONSIGNE_JUGE, "CONSIGNE_ENQUETEUR": securite.CONSIGNE_ENQUETEUR}
+SEVERITES = ("critique", "majeure", "mineure")
+
+
+def champs_cites(consigne: str) -> set[str]:
+    """Noms de champs JSON cités : identifiants snake_case (`vrai_probleme`) et mots suivis de ` = `."""
+    snake = re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", consigne)
+    affectes = re.findall(r"\b([a-z_]+)\s*=(?!=)", consigne)
+    return set(snake) | set(affectes)
+
+
+@pytest.mark.parametrize("nom", CONSIGNES)
+def test_consigne_courte(nom):
+    consigne = CONSIGNES[nom]
+    assert consigne.strip()
+    assert len(consigne.splitlines()) <= 20, f"{nom} : {len(consigne.splitlines())} lignes"
+
+
+@pytest.mark.parametrize("nom", CONSIGNES)
+def test_consigne_sans_motif_de_secret(nom):
+    from auditeur.masquage import masquer
+
+    assert masquer(CONSIGNES[nom]) == CONSIGNES[nom]
+
+
+@pytest.mark.parametrize("nom", CONSIGNES)
+def test_consigne_ne_repete_pas_le_preambule(nom):
+    from auditeur import enqueteur, juge
+
+    preambules = juge.PREAMBULE + "\n" + enqueteur.PREAMBULE.format(prefixe="sec")
+    for ligne in preambules.splitlines():
+        if ligne.strip():
+            assert ligne.strip() not in CONSIGNES[nom]
+
+
+def test_consigne_juge_cite_les_champs_du_verdict():
+    from auditeur.contrat import Verdict
+
+    consigne = securite.CONSIGNE_JUGE
+    assert "vrai_probleme" in consigne
+    for severite in SEVERITES:
+        assert re.search(rf"^- {severite} :", consigne, re.M), severite
+    cites = champs_cites(consigne)
+    assert {"vrai_probleme", "severite"} <= cites
+    assert cites <= set(Verdict.model_fields), cites - set(Verdict.model_fields)
+
+
+def test_consigne_juge_se_construit():
+    from auditeur import juge
+
+    complete = juge.consigne_juge(securite.CONSIGNE_JUGE)
+    assert complete.startswith(juge.PREAMBULE)
+    assert complete.endswith(securite.CONSIGNE_JUGE.strip())
+
+
+def test_consigne_enqueteur_cite_le_prefixe_et_les_champs():
+    from auditeur.contrat import ConstatEnqueteur
+
+    consigne = securite.CONSIGNE_ENQUETEUR
+    assert "sec." in consigne
+    for severite in SEVERITES:
+        assert re.search(rf"^- {severite} :", consigne, re.M), severite
+    cites = champs_cites(consigne)
+    assert cites <= set(ConstatEnqueteur.model_fields), cites - set(ConstatEnqueteur.model_fields)
+    # Chaque identifiant proposé est préfixé par sec. et en kebab-case.
+    identifiants = re.findall(r"^- (sec\.\S+) :", consigne, re.M)
+    assert identifiants
+    for regle in identifiants:
+        assert re.fullmatch(r"sec\.[a-z0-9]+(?:-[a-z0-9]+)*", regle), regle
+
+
 def test_deterministe():
     assert scanner(SENSIBLE).model_dump_json() == scanner(SENSIBLE).model_dump_json()
 
