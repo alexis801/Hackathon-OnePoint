@@ -1,0 +1,1038 @@
+[
+  {
+    "id": "A11Y-001",
+    "axe": "accessibilite",
+    "regle": "a11y.champ-sans-label",
+    "titre": "Champ de formulaire sans étiquette",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "inscription.html",
+        "ligne": 33
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 34
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 35
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 47
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 48
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 49
+      }
+    ],
+    "probleme": "Les champs « nom », « prénom » et « date de naissance » n'ont ni label associé ni aria-label, seulement un placeholder. Les lecteurs d'écran ne peuvent pas annoncer leur rôle, et le placeholder disparaît à la saisie, ce qui gêne aussi les utilisateurs voyants.",
+    "preuve": "inscription.html:33 : <input type=\"text\" name=\"nom\" placeholder=\"Nom\" class=\"obligatoire\">\ninscription.html:34 : <input type=\"text\" name=\"prenom\" placeholder=\"Prénom\" class=\"obligatoire\">\ninscription.html:35 : <input type=\"text\" name=\"naissance\" placeholder=\"Date de naissance (JJ/MM/AAAA)\" class=\"obligatoire\">\ninscription.html:47 : <input type=\"email\" name=\"email\" placeholder=\"E-mail\" class=\"obligatoire\">\ninscription.html:48 : <input type=\"tel\" name=\"telephone\" placeholder=\"Téléphone\">\n… + 1 autres",
+    "correction": "Ajouter un label visible pour chaque champ, par exemple <label for='nom'>Nom</label> avec <input id='nom' type='text' name='nom' class='obligatoire'>. Répéter pour prénom et naissance. Le placeholder peut rester comme indication complémentaire.",
+    "reference": "WCAG 1.3.1, 4.1.2 · RGAA 11.1",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-002",
+    "axe": "accessibilite",
+    "regle": "a11y.img-sans-alt",
+    "titre": "Image sans alternative textuelle",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "galerie.html",
+        "ligne": 28
+      },
+      {
+        "fichier": "galerie.html",
+        "ligne": 29
+      },
+      {
+        "fichier": "galerie.html",
+        "ligne": 30
+      },
+      {
+        "fichier": "galerie.html",
+        "ligne": 31
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 18
+      }
+    ],
+    "probleme": "Les quatre images de la galerie n'ont pas d'attribut alt, donc un lecteur d'écran annonce seulement le nom de fichier ou rien. Les visiteurs non voyants ne savent pas ce que montrent les photos des temps forts de la saison.",
+    "preuve": "galerie.html:28 : <img src=\"img/galerie-1.png\">\ngalerie.html:29 : <img src=\"img/galerie-2.png\">\ngalerie.html:30 : <img src=\"img/galerie-3.png\">\ngalerie.html:31 : <img src=\"img/galerie-4.png\">\nindex.html:18 : <a href=\"index.html\"><img src=\"img/logo.png\" class=\"logo\"></a>",
+    "correction": "Ajouter un alt décrivant chaque photo, par exemple : <img src=\"img/galerie-1.png\" alt=\"Remise des trophées du tournoi des familles\">. Faire de même pour les trois autres images, en décrivant leur contenu réel.",
+    "reference": "WCAG 1.1.1 · RGAA 1.1",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-003",
+    "axe": "accessibilite",
+    "regle": "a11y.contraste",
+    "titre": "Contraste de texte insuffisant",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "css/style.css",
+        "ligne": 101
+      },
+      {
+        "fichier": "css/style.css",
+        "ligne": 143
+      },
+      {
+        "fichier": "css/style.css",
+        "ligne": 181
+      }
+    ],
+    "probleme": "Le texte blanc (#fff) sur le fond orange #f5a623 a un ratio de contraste d'environ 2,03:1, alors que le minimum WCAG/RGAA est de 4,5:1 pour du texte courant. Les utilisateurs malvoyants ou daltoniens peuvent avoir du mal à lire le libellé de ce bouton secondaire.",
+    "preuve": "css/style.css:101 : color: #fff;\ncss/style.css:143 : color: #aaa;\ncss/style.css:181 : color: #ccc;",
+    "correction": "Foncer le fond uniquement pour ce bouton, par exemple `background: #b35c00;` (ratio d'environ 4,7:1 avec le blanc), ou remplacer la couleur du texte par une couleur foncée sur fond orange. Vérifier le ratio avec un outil de contraste. Ne pas modifier `--orange` s'il sert ailleurs.",
+    "reference": "WCAG 1.4.3 · RGAA 3.2",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-004",
+    "axe": "accessibilite",
+    "regle": "a11y.clic-sans-clavier",
+    "titre": "Élément cliquable inutilisable au clavier",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 19
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 50
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 52
+      }
+    ],
+    "probleme": "Le bouton burger est un <div> avec onclick, sans rôle, sans tabindex et sans gestion du clavier : il est impossible d'ouvrir le menu de navigation principal au clavier ou avec un lecteur d'écran. Le menu de navigation devient donc inaccessible aux utilisateurs qui ne peuvent pas utiliser la souris.",
+    "preuve": "index.html:19 : <div class=\"burger\" onclick=\"basculerMenu()\">☰</div>\nindex.html:50 : <div class=\"fleche gauche\" onclick=\"carrouselPrecedent()\">‹</div>\nindex.html:52 : <div class=\"fleche droite\" onclick=\"carrouselSuivant()\">›</div>",
+    "correction": "Remplacer le <div> par un vrai bouton : <button class=\"burger\" type=\"button\" onclick=\"basculerMenu()\" aria-label=\"Menu\" aria-controls=\"menu\" aria-expanded=\"false\">☰</button>, et mettre à jour aria-expanded dans basculerMenu(). Le texte « ☰ » seul n'est pas un nom accessible fiable, d'où l'aria-label.",
+    "reference": "WCAG 2.1.1 · RGAA 7.3",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-005",
+    "axe": "accessibilite",
+    "regle": "a11y.live-absent",
+    "titre": "Scores mis à jour automatiquement non annoncés",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 69
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 62
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 47
+      }
+    ],
+    "probleme": "Les scores en direct se mettent à jour seuls sans zone aria-live, ce qui rend l'information inaccessible aux lecteurs d'écran. Si la mise à jour est fréquente, il faut aussi offrir un moyen de la suspendre.",
+    "preuve": "index.html:69 : <p id=\"scores-direct\" class=\"scores\"></p>\ninscription.html:62 : <p id=\"message-formulaire\"></p>\nindex.html:47 : <p id=\"resultat-recherche\"></p>",
+    "correction": "Ajouter aria-live=\"polite\" (avec un débit raisonnable) et prévoir un bouton pour arrêter les mises à jour.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-006",
+    "axe": "accessibilite",
+    "regle": "a11y.iframe-sans-titre",
+    "titre": "Iframe de carte sans titre accessible",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "contact.html",
+        "ligne": 32
+      }
+    ],
+    "probleme": "L'iframe Google Maps n'a pas d'attribut title. Un lecteur d'écran ne peut pas annoncer son contenu ni sa fonction.",
+    "preuve": "<iframe class=\"carte\"",
+    "correction": "Ajouter title=\"Plan d'accès au gymnase, Montreuil\" sur l'iframe.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-007",
+    "axe": "accessibilite",
+    "regle": "a11y.focus-masque",
+    "titre": "Indicateur de focus supprimé",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "css/style.css",
+        "ligne": 15
+      }
+    ],
+    "probleme": "La règle globale `*:focus { outline: none; }` supprime l'indicateur de focus du clavier sur tous les éléments, et aucun style de remplacement n'est défini dans le fichier. Un utilisateur clavier ne voit plus où se trouve le focus, ce qui rend la navigation difficile voire impossible.",
+    "preuve": "outline: none;",
+    "correction": "Supprimer la règle `outline: none` ou la remplacer par un indicateur visible, par exemple : `*:focus-visible { outline: 3px solid #005fcc; outline-offset: 2px; }`.",
+    "reference": "WCAG 2.4.7 · RGAA 10.7",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-008",
+    "axe": "accessibilite",
+    "regle": "a11y.zoom-bloque",
+    "titre": "Zoom bloqué sur mobile",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 5
+      }
+    ],
+    "probleme": "Zoom bloqué sur mobile (viewport : width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no).",
+    "preuve": "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no\">",
+    "correction": "Retirer user-scalable=no et maximum-scale : l'utilisateur doit pouvoir agrandir jusqu'à 200 %.",
+    "reference": "WCAG 1.4.4 · RGAA 10.4",
+    "source": "scanner:accessibilite",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "A11Y-009",
+    "axe": "accessibilite",
+    "regle": "a11y.lien-vide",
+    "titre": "Lien sans intitulé accessible",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 18
+      }
+    ],
+    "probleme": "Le lien vers l'accueil ne contient que l'image du logo, et cette image n'a pas d'attribut alt. Un lecteur d'écran annoncera donc un lien sans nom, et l'utilisateur ne saura pas où il mène. Le lien « Accueil » du menu reste accessible, ce qui limite l'impact.",
+    "preuve": "<a href=\"index.html\"><img src=\"img/logo.png\" class=\"logo\"></a>",
+    "correction": "Ajouter un alt décrivant la destination sur l'image, car c'est elle qui fournit l'intitulé : `<a href=\"index.html\"><img src=\"img/logo.png\" alt=\"Retour à l'accueil\" class=\"logo\"></a>`. Ne pas ajouter aria-hidden à cette image, car elle porte le nom du lien.",
+    "reference": "WCAG 2.4.4, 4.1.2 · RGAA 6.2",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-010",
+    "axe": "accessibilite",
+    "regle": "a11y.media-sans-controle",
+    "titre": "Vidéo en lecture automatique en boucle sans moyen d'arrêt",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 31
+      }
+    ],
+    "probleme": "La vidéo démarre seule, tourne en boucle et n'a ni contrôle visible ni attribut controls. Un contenu animé qui dure plus de 5 secondes doit pouvoir être mis en pause (WCAG 2.2.2). Une vidéo sans piste de contrôle ne permet pas non plus d'arrêter le mouvement au clavier.",
+    "preuve": "<video src=\"https://media.club-tilleuls.example/video/presentation-saison-4k.mp4\" autoplay loop muted playsinline></video>",
+    "correction": "Ajouter controls (ou un bouton pause accessible au clavier) et ne pas lancer la lecture en boucle sans contrôle ; retirer autoplay ou le limiter à la vidéo courte de moins de 5 s.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-011",
+    "axe": "accessibilite",
+    "regle": "a11y.lang-incorrect",
+    "titre": "Langue de la page déclarée en anglais",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "inscription.html",
+        "ligne": 2
+      }
+    ],
+    "probleme": "La page est entièrement en français, mais l'attribut lang annonce l'anglais. Les lecteurs d'écran peuvent prononcer le contenu avec une mauvaise voix et les traductions automatiques sont faussées.",
+    "preuve": "<html lang=\"en\">",
+    "correction": "Remplacer par <html lang=\"fr\">.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-012",
+    "axe": "accessibilite",
+    "regle": "a11y.info-couleur-seule",
+    "titre": "Champs obligatoires signalés uniquement par la couleur",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "inscription.html",
+        "ligne": 28
+      }
+    ],
+    "probleme": "L'obligation est indiquée seulement par la couleur rouge (bordure .obligatoire). Les champs n'ont ni required ni aria-required, et le texte ne donne pas de repère non chromatique. Ce n'est pas perceptible pour les daltoniens ni pour les lecteurs d'écran.",
+    "preuve": "<p>Les champs en <span class=\"rouge\">rouge</span> sont obligatoires.</p>",
+    "correction": "Écrire « (obligatoire) » ou « * » dans le texte, ajouter required ou aria-required=\"true\" sur chaque champ concerné.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-013",
+    "axe": "accessibilite",
+    "regle": "a11y.titres",
+    "titre": "Hiérarchie de titres incohérente",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 40
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 57
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 74
+      }
+    ],
+    "probleme": "La page contient deux balises <h1> (« Bougez avec le COT » et « Actualités du club »), ce qui brouille la structure du document pour les lecteurs d'écran et la navigation par titres. L'impact reste limité, car la hiérarchie reste compréhensible et le contenu accessible.",
+    "preuve": "index.html:40 : <h1>Actualités du club</h1>\nindex.html:57 : <h3>Prochains matchs</h3>\nindex.html:74 : <h5>Basket</h5>",
+    "correction": "Garder un seul <h1> pour le sujet principal de la page et passer l'autre en <h2>. Par exemple, ligne 40 : <h2>Actualités du club</h2>. Si « Actualités » est le sujet de la page, c'est le titre à conserver en <h1> et le titre de la bannière doit devenir un <h2> ou un élément sans rôle de titre.",
+    "reference": "WCAG 1.3.1, 2.4.6 · RGAA 9.1",
+    "source": "scanner:accessibilite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-014",
+    "axe": "accessibilite",
+    "regle": "a11y.nouvelle-fenetre-sans-avertissement",
+    "titre": "Lien ouvrant une nouvelle fenêtre sans avertissement",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "galerie.html",
+        "ligne": 38
+      }
+    ],
+    "probleme": "Le lien ouvre un nouvel onglet sans que l'utilisateur en soit averti, ce qui désoriente surtout les utilisateurs de lecteur d'écran et de navigation au clavier.",
+    "preuve": "<a href=\"https://www.facebook.com/\" target=\"_blank\">Toutes les photos sur notre page Facebook</a>",
+    "correction": "Ajouter « (nouvelle fenêtre) » au texte du lien ou un title explicite, et ne pas utiliser target=\"_blank\" sans besoin.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "A11Y-015",
+    "axe": "accessibilite",
+    "regle": "a11y.lang-manquant",
+    "titre": "Langue de la page non déclarée",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 2
+      }
+    ],
+    "probleme": "Langue de la page non déclarée (<html> sans attribut lang).",
+    "preuve": "<html>",
+    "correction": "Déclarer la langue principale : <html lang=\"fr\">.",
+    "reference": "WCAG 3.1.1 · RGAA 8.3",
+    "source": "scanner:accessibilite",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "A11Y-016",
+    "axe": "accessibilite",
+    "regle": "a11y.tableau-sans-entete",
+    "titre": "Tableau de données sans cellules d'en-tête",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 60
+      }
+    ],
+    "probleme": "Le tableau des prochains matchs utilise des <td> en gras pour les en-têtes au lieu de <th>, sans caption ni scope. Les lecteurs d'écran ne peuvent pas associer chaque cellule à son en-tête.",
+    "preuve": "<td><b>Date</b></td>",
+    "correction": "Utiliser <th scope=\"col\"> pour la ligne d'en-têtes et ajouter une <caption> ou un titre associé à la table.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-001",
+    "axe": "securite",
+    "regle": "sec.secret-en-dur",
+    "titre": "Secret en dur dans le code",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "js/config.js",
+        "ligne": 5
+      },
+      {
+        "fichier": "contact.html",
+        "ligne": 33
+      },
+      {
+        "fichier": "js/config.js",
+        "ligne": 4
+      }
+    ],
+    "probleme": "La clé API Brevo est écrite en dur dans js/config.js, un fichier JavaScript côté client que tout visiteur peut lire dans le navigateur. N'importe qui peut la récupérer et envoyer des courriels ou consulter le compte Brevo au nom du club.",
+    "preuve": "js/config.js:5 : brevoApiKey: \"xkey****\",\ncontact.html:33 : src=\"https://www.google.com/maps/embed/v1/place?key=AIza****&q=Montreuil\"\njs/config.js:4 : googleMapsKey: \"AIza****\",",
+    "correction": "Révoquer la clé dans Brevo et en générer une nouvelle. Retirer brevoApiKey de config.js et appeler l'API Brevo depuis le serveur, en lisant la clé via process.env.BREVO_API_KEY. Si le dépôt Git contient l'ancienne valeur, purger l'historique avec git filter-repo.",
+    "reference": "OWASP A02 / A07, CWE-798",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-002",
+    "axe": "securite",
+    "regle": "sec.auth-cote-client",
+    "titre": "Contrôle d'accès des bénévoles uniquement côté navigateur",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "js/admin.js",
+        "ligne": 6
+      }
+    ],
+    "probleme": "L'accès à l'espace bénévoles repose sur une comparaison faite dans le navigateur, avec un drapeau stocké dans localStorage (lignes 7 et 14-16). Le mot de passe est lisible dans js/config.js, et n'importe qui peut définir localStorage « benevole » à « oui » pour afficher le tableau de bord. Si les exports (inscriptions.csv, certificats.zip) ne sont pas protégés côté serveur, les données personnelles et les certificats médicaux sont accessibles sans authentification.",
+    "preuve": "if (saisie === CONFIG.motDePasseBenevoles) {",
+    "correction": "Faire vérifier l'identité côté serveur (session ou jeton signé, mot de passe haché, limitation des essais) et contrôler l'accès aux endpoints /export/ côté API. Supprimer le contrôle client qui ne sert qu'à l'affichage.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-003",
+    "axe": "securite",
+    "regle": "sec.dependance-vulnerable",
+    "titre": "Dépendance avec une vulnérabilité connue",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "package.json",
+        "ligne": 10
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 11
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 12
+      }
+    ],
+    "probleme": "La dépendance jquery est figée en 3.4.1, version touchée par CVE-2020-11022 (XSS via htmlPrefilter, corrigée en 3.5.0). Comme jquery est une dépendance de production côté navigateur, une donnée non fiable insérée dans le DOM par des méthodes jQuery peut conduire à l'exécution de script.",
+    "preuve": "package.json:10 : \"jquery\": \"3.4.1\",\npackage.json:11 : \"lodash\": \"4.17.15\",\npackage.json:12 : \"moment\": \"2.29.1\"",
+    "correction": "Mettre à jour jquery vers 3.5.0 au minimum, idéalement 3.7.1 ou plus récente : `\"jquery\": \"3.7.1\"`. Relancer ensuite les tests et vérifier les pages qui insèrent du HTML provenant de données externes.",
+    "reference": "OWASP A06, CVE-2020-11022",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-004",
+    "axe": "securite",
+    "regle": "sec.xss",
+    "titre": "Rendu HTML non échappé d'une valeur dynamique",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "js/main.js",
+        "ligne": 27
+      },
+      {
+        "fichier": "js/main.js",
+        "ligne": 69
+      }
+    ],
+    "probleme": "La valeur `q` vient du paramètre d'URL `?q=` (entrée utilisateur via `location.search`) et est concaténée dans `innerHTML` sans échappement. Un lien du type `?q=<img src=x onerror=...>` exécute du JavaScript dans le navigateur de la victime (XSS réfléchi).",
+    "preuve": "js/main.js:27 : document.getElementById(\"resultat-recherche\").innerHTML =\njs/main.js:69 : \"<p>\" + a.titre + \" — \" + formaterDate(a.date) + \"</p>\"",
+    "correction": "Construire le contenu sans HTML : `zone.textContent = trouvees.length + \" résultat(s) pour \";` puis créer un `<strong>` avec `document.createElement(\"strong\")`, lui affecter `strong.textContent = q` et l'ajouter à la zone avec `appendChild`.",
+    "reference": "OWASP A03, CWE-79",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-005",
+    "axe": "securite",
+    "regle": "sec.transport-non-chiffre",
+    "titre": "Formulaire de contact envoyé en HTTP",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "contact.html",
+        "ligne": 37
+      }
+    ],
+    "probleme": "Le nom, l'adresse e-mail et le message du formulaire de contact partent en HTTP clair. La page elle-même est servie en HTTP par nginx (listen 80), donc une page modifiée en transit peut aussi rediriger la saisie.",
+    "preuve": "<form id=\"form-contact\" action=\"http://api.club-tilleuls.example/contact\" method=\"post\">",
+    "correction": "Passer l'action en https:// et servir le site entier en HTTPS.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-006",
+    "axe": "securite",
+    "regle": "sec.sri-absent",
+    "titre": "Script tiers chargé sans intégrité (SRI)",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 11
+      }
+    ],
+    "probleme": "jQuery est chargé depuis un CDN sans attribut integrity. Si le CDN ou le fichier est compromis, du code arbitraire s'exécute sur la page d'accueil et les pages qui chargent le script.",
+    "preuve": "<script src=\"https://cdnjs.cloudflare.com/ajax/libs/jquery/3.4.1/jquery.js\"></script>",
+    "correction": "Ajouter integrity=\"sha384-...\" et crossorigin=\"anonymous\" pour chaque script et feuille de style CDN, ou héberger les bibliothèques localement.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-007",
+    "axe": "securite",
+    "regle": "sec.donnees-sensibles-log",
+    "titre": "Données de santé et d'identité écrites dans la console",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "js/inscription.js",
+        "ligne": 23
+      }
+    ],
+    "probleme": "Toutes les données du formulaire sont journalisées, y compris les allergies et traitements, le téléphone, l'adresse et la date de naissance. Ces informations restent accessibles aux scripts tiers et aux personnes ayant accès au poste ou à des extensions de navigateur.",
+    "preuve": "console.log(\"Inscription :\", Object.fromEntries(donnees));",
+    "correction": "Supprimer ce console.log ou ne journaliser que des informations non personnelles.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-008",
+    "axe": "securite",
+    "regle": "sec.listing-repertoire",
+    "titre": "Listage automatique des répertoires activé",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "nginx.conf",
+        "ligne": 9
+      }
+    ],
+    "probleme": "nginx affiche le contenu des répertoires sans fichier index. Tout fichier présent sous la racine du site (sauvegardes, fichiers de configuration, anciens exports) devient découvrable sans lien.",
+    "preuve": "autoindex on;",
+    "correction": "Supprimer autoindex on ou le passer à off, et retirer server_tokens on pour éviter d'exposer la version de nginx.",
+    "reference": "",
+    "source": "enqueteur:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "SEC-009",
+    "axe": "securite",
+    "regle": "sec.cors-ouvert",
+    "titre": "CORS ouvert à toutes les origines",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "nginx.conf",
+        "ligne": 12
+      }
+    ],
+    "probleme": "Nginx renvoie `Access-Control-Allow-Origin: *` sur tout le site, donc n'importe quelle origine peut lire les réponses via le navigateur. Sans credentials, l'impact reste faible si le contenu est réellement public, mais la directive ouvre l'accès à toutes les origines sans que cela soit justifié.",
+    "preuve": "        add_header Access-Control-Allow-Origin *;",
+    "correction": "Si le site n'a pas besoin d'être lu par d'autres domaines, supprimer cette ligne. Sinon, restreindre à l'origine attendue : `add_header Access-Control-Allow-Origin \"https://app.exemple.fr\" always;`.",
+    "reference": "OWASP A05, CWE-942",
+    "source": "scanner:securite",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-001",
+    "axe": "greenit",
+    "regle": "green.image-lourde",
+    "titre": "Images et médias trop lourds",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "img/galerie-1.png",
+        "ligne": null
+      },
+      {
+        "fichier": "img/galerie-2.png",
+        "ligne": null
+      },
+      {
+        "fichier": "img/galerie-3.png",
+        "ligne": null
+      },
+      {
+        "fichier": "img/galerie-4.png",
+        "ligne": null
+      },
+      {
+        "fichier": "img/logo.png",
+        "ligne": null
+      }
+    ],
+    "probleme": "Images et médias trop lourds (2,1 Mo, PNG, 1200×900 px).",
+    "preuve": "img/galerie-1.png : 2,1 Mo, PNG, 1200×900 px\nimg/galerie-2.png : 2,8 Mo, PNG, 1200×900 px\nimg/galerie-3.png : 2,8 Mo, PNG, 1200×900 px\nimg/galerie-4.png : 2,4 Mo, PNG, 1200×900 px\nimg/logo.png : 857,9 Ko, PNG, 800×800 px",
+    "correction": "Redimensionner l'image à sa taille d'affichage (×2 au plus pour les écrans haute densité), la convertir en WebP ou AVIF et la compresser (qualité 75-80) : gain typique de 70 à 90 %.",
+    "reference": "RGESN 5.2",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-002",
+    "axe": "greenit",
+    "regle": "green.poids-page",
+    "titre": "Pages au-delà du budget de poids ou de requêtes",
+    "severite": "critique",
+    "emplacements": [
+      {
+        "fichier": "galerie.html",
+        "ligne": null
+      }
+    ],
+    "probleme": "Pages au-delà du budget de poids ou de requêtes (galerie.html : 10,9 Mo de ressources locales, 9 requêtes dont 1 externes (1 domaine(s), poids non mesuré) ; plus lourdes : img/galerie-2.png (2,8 Mo), img/galerie-3.png (2,8 Mo), img/galerie-4.png (2,4 Mo)).",
+    "preuve": "galerie.html : 10,9 Mo de ressources locales, 9 requêtes dont 1 externes (1 domaine(s), poids non mesuré) ; plus lourdes : img/galerie-2.png (2,8 Mo), img/galerie-3.png (2,8 Mo), img/galerie-4.png (2,4 Mo)",
+    "correction": "Fixer un budget par écran (par exemple 1 Mo et 40 requêtes, cf. EcoIndex) et le tenir : optimiser les images les plus lourdes, retirer les bibliothèques et services tiers non indispensables.",
+    "reference": "RGESN 6.1",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-003",
+    "axe": "greenit",
+    "regle": "green.dependance-lourde",
+    "titre": "Bibliothèques lourdes pour quelques usages",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "package.json",
+        "ligne": 10
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 13
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 14
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 11
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 11
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 10
+      }
+    ],
+    "probleme": "jQuery 3.4.1 (environ 90 Ko minifié) est livré pour seulement 6 appels répartis sur 3 lignes de js/inscription.js. Chaque visite de la page d'inscription télécharge donc une bibliothèque lourde pour un usage très limité.",
+    "preuve": "package.json:10 : \"jquery\": \"3.4.1\",\nindex.html:13 : <script src=\"https://cdnjs.cloudflare.com/ajax/libs/lodash.js/4.17.15/lodash.js\"></script>\nindex.html:14 : <script src=\"https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.1/moment-with-locales.js\"></script>\nindex.html:11 : <script src=\"https://cdnjs.cloudflare.com/ajax/libs/jquery/3.4.1/jquery.js\"></script>\ninscription.html:11 : <script src=\"https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.1/moment-with-locales.js\"></script>\n… + 1 autres",
+    "correction": "Remplacer les appels jQuery par document.querySelector, classList, addEventListener et fetch, puis retirer \"jquery\" de dependencies pour économiser environ 90 Ko par chargement. Si jQuery reste nécessaire ailleurs, le charger seulement sur les pages qui l'utilisent.",
+    "reference": "RGESN 3.1",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-004",
+    "axe": "greenit",
+    "regle": "green.format-image",
+    "titre": "Format d'image inadapté au contenu",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "img/galerie-1.png",
+        "ligne": null
+      },
+      {
+        "fichier": "img/galerie-2.png",
+        "ligne": null
+      },
+      {
+        "fichier": "img/galerie-3.png",
+        "ligne": null
+      },
+      {
+        "fichier": "img/galerie-4.png",
+        "ligne": null
+      },
+      {
+        "fichier": "img/logo.png",
+        "ligne": null
+      }
+    ],
+    "probleme": "Format d'image inadapté au contenu (PNG RGB sans transparence (photo probable), 1200×900 px, 2,1 Mo).",
+    "preuve": "img/galerie-1.png : PNG RGB sans transparence (photo probable), 1200×900 px, 2,1 Mo\nimg/galerie-2.png : PNG RGB sans transparence (photo probable), 1200×900 px, 2,8 Mo\nimg/galerie-3.png : PNG RGB sans transparence (photo probable), 1200×900 px, 2,8 Mo\nimg/galerie-4.png : PNG RGB sans transparence (photo probable), 1200×900 px, 2,4 Mo\nimg/logo.png : PNG RGB sans transparence (photo probable), 800×800 px, 857,9 Ko",
+    "correction": "Pour une photo, utiliser WebP ou AVIF (ou JPEG à défaut) : le PNG est sans perte et pèse souvent 3 à 5 fois plus. Garder le PNG pour les logos et images avec transparence.",
+    "reference": "RGESN 5.1",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-005",
+    "axe": "greenit",
+    "regle": "green.polices",
+    "titre": "Trop de polices de caractères téléchargées",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "contact.html",
+        "ligne": 7
+      },
+      {
+        "fichier": "galerie.html",
+        "ligne": 7
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 8
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 7
+      }
+    ],
+    "probleme": "Trop de polices de caractères téléchargées (4 familles Google Fonts (Montserrat, Open Sans, Bebas Neue, Pacifico), 17 graisses demandées).",
+    "preuve": "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Montserrat:wght@100..900&family=Open+Sans:wght@300..800&family=Bebas+Neue&family=Pacifico&display=swap\">",
+    "correction": "Se limiter à 1 ou 2 familles et aux graisses réellement utilisées (400 et 700 en général), préférer les polices système (`font-family: system-ui, sans-serif`) ou auto-héberger en WOFF2 avec `font-display: swap`.",
+    "reference": "RGESN 4.8",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-006",
+    "axe": "greenit",
+    "regle": "green.dependance-inutilisee",
+    "titre": "Dépendances déclarées mais jamais importées",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "package.json",
+        "ligne": 11
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 12
+      },
+      {
+        "fichier": "package.json",
+        "ligne": 9
+      }
+    ],
+    "probleme": "Dépendances déclarées mais jamais importées (`lodash` n'est importé dans aucun fichier du dépôt).",
+    "preuve": "package.json:11 : \"lodash\": \"4.17.15\",\npackage.json:12 : \"moment\": \"2.29.1\"\npackage.json:9 : \"bootstrap\": \"3.3.7\",",
+    "correction": "Retirer `lodash` de `dependencies` (`npm uninstall lodash`) : il alourdit l'installation, les images Docker et, côté navigateur, potentiellement le bundle.",
+    "reference": "RGESN 6.5",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-007",
+    "axe": "greenit",
+    "regle": "green.service-tiers",
+    "titre": "Services tiers chargés sans action de l'utilisateur",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "contact.html",
+        "ligne": 32
+      }
+    ],
+    "probleme": "L'iframe Google Maps est chargée à chaque ouverture de la page contact, sans action de l'utilisateur. Elle transfère des ressources lourdes et des cookies de suivi vers Google, alors qu'une seule carte est affichée. Le fichier est en production et le signalement est confirmé par le scanner.",
+    "preuve": "<iframe class=\"carte\"",
+    "correction": "Remplacer l'iframe par une façade légère : une image statique de la carte avec un bouton « Afficher la carte », qui ne crée l'iframe qu'au clic. À défaut, ajouter au minimum `loading=\"lazy\"` à l'iframe pour différer son chargement sous la ligne de flottaison.",
+    "reference": "RGESN 4.4",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-008",
+    "axe": "greenit",
+    "regle": "green.requete-boucle",
+    "titre": "Requêtes réseau ou base de données dans une boucle (N+1)",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "js/main.js",
+        "ligne": 33
+      }
+    ],
+    "probleme": "Le même point d'API `/actualites` est appelé une fois par catégorie, et chaque appel télécharge la liste complète pour ne garder ensuite qu'une partie des articles. Le réseau et le temps de chargement sont gaspillés à chaque ouverture de la page, en proportion du nombre de catégories.",
+    "preuve": "var promesses = CONFIG.categories.map(function (categorie) {",
+    "correction": "Faire un seul `fetch(CONFIG.apiUrl + \"/actualites\")`, puis regrouper par catégorie côté client, par exemple : `return fetch(CONFIG.apiUrl + \"/actualites\").then(r => r.json()).then(toutes => CONFIG.categories.map(c => toutes.filter(a => a.categorie === c)));`. Si l'API le permet, filtrer aussi côté serveur (`/actualites?categorie=...`) pour réduire le volume transféré.",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-009",
+    "axe": "greenit",
+    "regle": "green.polling",
+    "titre": "Interrogation périodique du serveur (polling)",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "js/main.js",
+        "ligne": 105
+      }
+    ],
+    "probleme": "Un setInterval relance rafraichirScores à intervalle fixe, même si les scores n'ont pas changé ni que l'onglet est caché, ce qui génère des requêtes réseau répétées inutiles à chaque visite de la page. Le gaspillage est réel, mais limité à une page visitée et non à plusieurs Mo.",
+    "preuve": "setInterval(rafraichirScores, CONFIG.rafraichissementScores);",
+    "correction": "Suspendre le polling quand l'onglet est caché et espacer l'intervalle, par exemple : `document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') rafraichirScores(); });` et remplacer l'intervalle de CONFIG.rafraichissementScores par au moins 60000 ms, ou passer à un mécanisme poussé par le serveur (SSE/WebSocket).",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-010",
+    "axe": "greenit",
+    "regle": "green.compression-absente",
+    "titre": "Réponses du serveur envoyées sans compression",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "nginx.conf",
+        "ligne": 1
+      }
+    ],
+    "probleme": "Le bloc server sert un site statique (HTML, CSS, JavaScript) sans compression : nginx envoie les fichiers texte non compressés, ce qui alourdit chaque visite et consomme de la bande passante inutilement. Le contexte ne montre aucun proxy ni option de compression ailleurs.",
+    "preuve": "server {",
+    "correction": "Ajouter dans le bloc http (ou dans ce server) : `gzip on; gzip_vary on; gzip_min_length 1024; gzip_types text/css application/javascript application/json image/svg+xml;`. Vérifier avec `nginx -t` puis `curl -H 'Accept-Encoding: gzip' -I https://…` pour confirmer l'en-tête `Content-Encoding: gzip`. Brotli reste une option complémentaire si le module est disponible.",
+    "reference": "RGESN 6.3",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-011",
+    "axe": "greenit",
+    "regle": "green.cache-no-store",
+    "titre": "Images du dossier /img/ interdites de cache",
+    "severite": "majeure",
+    "emplacements": [
+      {
+        "fichier": "nginx.conf",
+        "ligne": 17
+      }
+    ],
+    "probleme": "La directive no-store interdit au navigateur de conserver les images. Elles sont donc retéléchargées à chaque visite, alors que les visuels d'un club changent rarement. Cela multiplie les transferts réseau inutiles pour les mêmes octets.",
+    "preuve": "add_header Cache-Control \"no-store\";",
+    "correction": "Remplacer par un cache long et immuable, par exemple add_header Cache-Control \"public, max-age=31536000, immutable\"; et renommer les fichiers lors de leur modification pour invalider le cache.",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-012",
+    "axe": "greenit",
+    "regle": "green.script-bloquant",
+    "titre": "Scripts bloquants dans l'en-tête de la page",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 11
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 12
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 13
+      },
+      {
+        "fichier": "index.html",
+        "ligne": 14
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 10
+      },
+      {
+        "fichier": "inscription.html",
+        "ligne": 11
+      }
+    ],
+    "probleme": "Scripts bloquants dans l'en-tête de la page (`<script src>` dans `<head>` sans `defer` ni `async`).",
+    "preuve": "index.html:11 : <script src=\"https://cdnjs.cloudflare.com/ajax/libs/jquery/3.4.1/jquery.js\"></script>\nindex.html:12 : <script src=\"https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/3.3.7/js/bootstrap.js\"></script>\nindex.html:13 : <script src=\"https://cdnjs.cloudflare.com/ajax/libs/lodash.js/4.17.15/lodash.js\"></script>\nindex.html:14 : <script src=\"https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.1/moment-with-locales.js\"></script>\ninscription.html:10 : <script src=\"https://cdnjs.cloudflare.com/ajax/libs/jquery/3.4.1/jquery.js\"></script>\n… + 1 autres",
+    "correction": "Ajouter `defer` aux scripts de l'en-tête (ou les placer en fin de `<body>`) : la page s'affiche sans attendre leur téléchargement.",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-013",
+    "axe": "greenit",
+    "regle": "green.lazy-loading",
+    "titre": "Images et iframes chargées même si elles ne sont pas affichées",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "contact.html",
+        "ligne": 32
+      },
+      {
+        "fichier": "galerie.html",
+        "ligne": 28
+      },
+      {
+        "fichier": "galerie.html",
+        "ligne": 29
+      },
+      {
+        "fichier": "galerie.html",
+        "ligne": 30
+      },
+      {
+        "fichier": "galerie.html",
+        "ligne": 31
+      }
+    ],
+    "probleme": "Images et iframes chargées même si elles ne sont pas affichées (`<iframe>` sans `loading=\"lazy\"`).",
+    "preuve": "contact.html:32 : <iframe class=\"carte\"\ngalerie.html:28 : <img src=\"img/galerie-1.png\">\ngalerie.html:29 : <img src=\"img/galerie-2.png\">\ngalerie.html:30 : <img src=\"img/galerie-3.png\">\ngalerie.html:31 : <img src=\"img/galerie-4.png\">",
+    "correction": "Ajouter `loading=\"lazy\"` (et `width`/`height` pour éviter les décalages) aux images et iframes situées sous la ligne de flottaison : elles ne seront téléchargées que si l'utilisateur défile jusqu'à elles.",
+    "reference": "RGESN 6.5",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-014",
+    "axe": "greenit",
+    "regle": "green.lecture-auto",
+    "titre": "Médias lus automatiquement",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 31
+      }
+    ],
+    "probleme": "Médias lus automatiquement (`<video autoplay>` (vidéo d'arrière-plan muette en boucle)).",
+    "preuve": "<video src=\"https://media.club-tilleuls.example/video/presentation-saison-4k.mp4\" autoplay loop muted playsinline></video>",
+    "correction": "Retirer `autoplay` : afficher une image de prévisualisation (`poster`) et laisser l'utilisateur lancer la lecture, avec `preload=\"none\"`.",
+    "reference": "RGESN 4.1",
+    "source": "scanner:greenit",
+    "jugement": "outil",
+    "modele": null
+  },
+  {
+    "id": "GREEN-015",
+    "axe": "greenit",
+    "regle": "green.code-mort-charge",
+    "titre": "Script de carrousel chargé mais jamais utilisé",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "index.html",
+        "ligne": 97
+      }
+    ],
+    "probleme": "Le fichier js/ancien-carrousel.js est téléchargé et exécuté à chaque chargement de l'accueil, mais rien ne l'utilise : js/main.js n'appelle jamais CarrouselEquipes.demarrer ni arreter, et aucun autre script n'y fait référence. Le carrousel réellement utilisé est afficherCarrousel dans js/main.js.",
+    "preuve": "<script src=\"js/ancien-carrousel.js\"></script>",
+    "correction": "Supprimer la balise script de index.html et, si le code n'est plus nécessaire, le fichier js/ancien-carrousel.js.",
+    "reference": "",
+    "source": "enqueteur-front:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-016",
+    "axe": "greenit",
+    "regle": "green.ecouteur-couteux",
+    "titre": "Écouteurs d'événements fréquents sans limitation",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "js/main.js",
+        "ligne": 96
+      }
+    ],
+    "probleme": "Le gestionnaire `scroll` parcourt toutes les cartes `.section-carte` et appelle `getBoundingClientRect()` sur chacune à chaque événement de défilement, qui se déclenche plusieurs dizaines de fois par seconde. Chaque lecture de géométrie suivie d'une écriture de style force un recalcul de mise en page, ce qui consomme du CPU et de la batterie, surtout sur mobile.",
+    "preuve": "window.addEventListener(\"scroll\", function () {",
+    "correction": "Regrouper le travail dans un `requestAnimationFrame` (une seule exécution par frame) ou utiliser un `IntersectionObserver` sur `.section-carte` pour ne traiter que les changements de visibilité. Par exemple : `var ticking = false; window.addEventListener(\"scroll\", function () { if (!ticking) { ticking = true; requestAnimationFrame(function () { /* boucle existante */ ticking = false; }); } }, { passive: true });`",
+    "reference": "GreenIT 115 BP",
+    "source": "scanner:greenit",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  },
+  {
+    "id": "GREEN-017",
+    "axe": "greenit",
+    "regle": "green.cache-statique-absent",
+    "titre": "Aucun en-tête de cache pour les ressources statiques",
+    "severite": "mineure",
+    "emplacements": [
+      {
+        "fichier": "nginx.conf",
+        "ligne": 11
+      }
+    ],
+    "probleme": "Le bloc location / ne définit aucune durée de cache (expires ou Cache-Control) pour les fichiers statiques (CSS, JS, HTML). Ces ressources, qui changent peu, sont retéléchargées à chaque chargement de page.",
+    "preuve": "location / {",
+    "correction": "Ajouter dans ce bloc une directive expires adaptée aux types de fichiers statiques, par exemple location ~* \\.(css|js)$ { expires 30d; }, en gardant un cache court pour le HTML.",
+    "reference": "",
+    "source": "enqueteur-back:claude-cli:haiku",
+    "jugement": "llm",
+    "modele": "claude-cli:haiku"
+  }
+]

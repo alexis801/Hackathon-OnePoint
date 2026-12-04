@@ -4,11 +4,16 @@ Hackathon Epitech × onepoint, 4 décembre. Notre outil reçoit **n'importe quel
 
 ## Les rapports
 
-| Dépôt audité | Rapport |
-| --- | --- |
-| ★ `audit-finale` (covoiturage de campus) | [`rapports/audit-finale/RAPPORT.md`](rapports/audit-finale/RAPPORT.md) |
-| `audit-05-piscine` (piscine municipale) | [`rapports/audit-05-piscine/RAPPORT.md`](rapports/audit-05-piscine/RAPPORT.md) |
-| Autres dépôts de test | [`rapports/`](rapports/) |
+| Dépôt audité | Rapport | Modèle |
+| --- | --- | --- |
+| ★ `audit-finale` (covoiturage de campus) | [`rapports/audit-finale/RAPPORT.md`](rapports/audit-finale/RAPPORT.md) | Claude (modèle par défaut) |
+| `audit-05-piscine` (piscine municipale) | [`rapports/audit-05-piscine/RAPPORT.md`](rapports/audit-05-piscine/RAPPORT.md) | Claude (modèle par défaut) |
+| `audit-00-echauffement` | [`rapports/audit-00-echauffement/RAPPORT.md`](rapports/audit-00-echauffement/RAPPORT.md) | Claude haiku |
+| `audit-01-vitrine` | [`rapports/audit-01-vitrine/RAPPORT.md`](rapports/audit-01-vitrine/RAPPORT.md) | Claude haiku |
+| `audit-02-api-node` | [`rapports/audit-02-api-node/RAPPORT.md`](rapports/audit-02-api-node/RAPPORT.md) | Claude haiku |
+| `audit-04-spa-react` | [`rapports/audit-04-spa-react/RAPPORT.md`](rapports/audit-04-spa-react/RAPPORT.md) | Claude haiku |
+
+Chaque dossier contient aussi `constats.json` (format machine) et `trace.jsonl` (chaque appel aux agents). Tous les emplacements cités ont été contrôlés par `verifier_rapport.py --tous`.
 
 ## Comment ça marche
 

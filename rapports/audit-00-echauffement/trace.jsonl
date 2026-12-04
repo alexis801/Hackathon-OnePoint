@@ -1,0 +1,28 @@
+{"t": 1796397779.101, "type": "debut", "depot": "audit-00-echauffement", "axes": ["accessibilite", "securite", "greenit"], "backend": "claude-cli:haiku", "enqueteur": true}
+{"t": 1796397779.102, "type": "inventaire", "fichiers": 7, "assets": 2, "generes": [], "manifestes": [], "illisibles": []}
+{"t": 1796397779.114, "type": "scanner", "axe": "accessibilite", "candidats": 8, "certains": 1, "duree": 0.0}
+{"t": 1796397779.116, "type": "scanner", "axe": "securite", "candidats": 2, "certains": 1, "duree": 0.0}
+{"t": 1796397779.145, "type": "scanner", "axe": "greenit", "candidats": 12, "certains": 9, "duree": 0.03}
+{"t": 1796397783.28, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.titres", "succes": true, "tentatives": 1, "duree": 4.13}
+{"t": 1796397784.441, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.champ-sans-label", "succes": true, "tentatives": 1, "duree": 5.29}
+{"t": 1796397786.189, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.img-sans-alt", "succes": true, "tentatives": 1, "duree": 7.04}
+{"t": 1796397789.889, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.focus-masque", "succes": true, "tentatives": 1, "duree": 3.7}
+{"t": 1796397791.272, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.contraste", "succes": true, "tentatives": 1, "duree": 7.99}
+{"t": 1796397791.799, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.contraste", "succes": true, "tentatives": 1, "duree": 7.36}
+{"t": 1796397791.924, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.clic-sans-clavier", "succes": true, "tentatives": 2, "duree": 12.78}
+{"t": 1796397794.664, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.xss", "succes": true, "tentatives": 1, "duree": 4.77}
+{"t": 1796397795.458, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.polling", "succes": true, "tentatives": 1, "duree": 3.66}
+{"t": 1796397796.506, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.dependance-lourde", "succes": true, "tentatives": 1, "duree": 5.23}
+{"t": 1796397797.394, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.service-tiers", "succes": true, "tentatives": 1, "duree": 5.47}
+{"t": 1796397809.623, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "accessibilite", "succes": true, "tentatives": 1, "duree": 12.23}
+{"t": 1796397809.623, "type": "enqueteur", "axe": "accessibilite", "sous_agent": "", "fichiers": 2, "lots": 1, "proposes": 3}
+{"t": 1796397816.973, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "securite", "succes": true, "tentatives": 1, "duree": 7.35}
+{"t": 1796397816.973, "type": "enqueteur", "axe": "securite", "sous_agent": "", "fichiers": 2, "lots": 1, "proposes": 1}
+{"t": 1796397825.902, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "greenit", "succes": true, "tentatives": 1, "duree": 8.93}
+{"t": 1796397825.902, "type": "enqueteur", "axe": "greenit", "sous_agent": "front", "fichiers": 3, "lots": 1, "proposes": 1}
+{"t": 1796397825.902, "type": "doublon_enqueteur", "regle": "a11y.message-non-annonce", "fichier": "index.html", "ligne": 48}
+{"t": 1796397825.902, "type": "doublon_enqueteur", "regle": "green.minuterie-onglet-cache", "fichier": "script.js", "ligne": 59}
+{"t": 1796397825.903, "type": "verification_enqueteur", "proposes": 5, "gardes": 3}
+{"t": 1796397834.924, "type": "llm", "backend": "claude-cli:haiku", "etape": "redacteur", "regle": "", "succes": true, "tentatives": 1, "duree": 9.02}
+{"t": 1796397834.925, "type": "redacteur", "priorites": ["SEC-001", "GREEN-001", "GREEN-002", "GREEN-003", "SEC-002", "A11Y-003", "A11Y-004", "A11Y-005"]}
+{"t": 1796397834.928, "type": "fin", "constats": 22, "duree": 55.8, "compteurs": {"llm_appels": 16, "doublons_enqueteur": 2}}

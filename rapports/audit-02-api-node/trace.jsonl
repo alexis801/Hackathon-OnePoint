@@ -1,0 +1,46 @@
+{"t": 1796397995.587, "type": "debut", "depot": "audit-02-api-node", "axes": ["accessibilite", "securite", "greenit"], "backend": "claude-cli:haiku", "enqueteur": true}
+{"t": 1796397995.587, "type": "inventaire", "fichiers": 19, "assets": 0, "generes": [], "manifestes": ["Dockerfile", "package.json"], "illisibles": []}
+{"t": 1796397995.599, "type": "scanner", "axe": "accessibilite", "candidats": 2, "certains": 1, "duree": 0.0}
+{"t": 1796397995.606, "type": "scanner", "axe": "securite", "candidats": 15, "certains": 3, "duree": 0.01}
+{"t": 1796397995.619, "type": "scanner", "axe": "greenit", "candidats": 12, "certains": 1, "duree": 0.01}
+{"t": 1796398000.473, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.sql-concat", "succes": true, "tentatives": 1, "duree": 4.85}
+{"t": 1796398000.624, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.sql-concat", "succes": true, "tentatives": 1, "duree": 5.0}
+{"t": 1796398002.061, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.sql-concat", "succes": true, "tentatives": 1, "duree": 6.44}
+{"t": 1796398003.935, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "a11y.img-sans-alt", "succes": true, "tentatives": 2, "duree": 8.31}
+{"t": 1796398006.516, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.exec-commande", "succes": true, "tentatives": 1, "duree": 6.04}
+{"t": 1796398006.616, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.cors-ouvert", "succes": true, "tentatives": 1, "duree": 4.55}
+{"t": 1796398009.892, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.cookie-sans-httponly", "succes": true, "tentatives": 1, "duree": 5.96}
+{"t": 1796398010.717, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.hash-faible", "succes": true, "tentatives": 1, "duree": 4.1}
+{"t": 1796398012.19, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.docker-root", "succes": true, "tentatives": 1, "duree": 5.67}
+{"t": 1796398014.891, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.chemin-entree", "succes": true, "tentatives": 2, "duree": 14.27}
+{"t": 1796398015.019, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.dependance-vulnerable", "succes": true, "tentatives": 1, "duree": 4.3}
+{"t": 1796398015.686, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.dependance-vulnerable", "succes": true, "tentatives": 1, "duree": 5.79}
+{"t": 1796398020.489, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.dependance-lourde", "succes": true, "tentatives": 1, "duree": 5.47}
+{"t": 1796398020.581, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.compression-absente", "succes": true, "tentatives": 1, "duree": 4.89}
+{"t": 1796398022.199, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.dependance-lourde", "succes": true, "tentatives": 1, "duree": 7.31}
+{"t": 1796398025.511, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "sec.dependance-vulnerable", "succes": true, "tentatives": 1, "duree": 13.32}
+{"t": 1796398026.344, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.requete-boucle", "succes": true, "tentatives": 1, "duree": 4.14}
+{"t": 1796398026.371, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.cache-absent", "succes": true, "tentatives": 1, "duree": 5.88}
+{"t": 1796398028.258, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.requete-boucle", "succes": true, "tentatives": 1, "duree": 7.68}
+{"t": 1796398030.544, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.select-sans-limite", "succes": true, "tentatives": 1, "duree": 5.03}
+{"t": 1796398034.644, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.select-sans-limite", "succes": true, "tentatives": 1, "duree": 8.27}
+{"t": 1796398035.671, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.select-sans-limite", "succes": true, "tentatives": 1, "duree": 7.41}
+{"t": 1796398036.88, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.select-sans-limite", "succes": true, "tentatives": 1, "duree": 6.33}
+{"t": 1796398041.89, "type": "llm", "backend": "claude-cli:haiku", "etape": "juge", "regle": "green.select-sans-limite", "succes": true, "tentatives": 2, "duree": 15.54}
+{"t": 1796398051.681, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "accessibilite", "succes": true, "tentatives": 1, "duree": 9.79}
+{"t": 1796398051.681, "type": "enqueteur", "axe": "accessibilite", "sous_agent": "", "fichiers": 1, "lots": 1, "proposes": 3}
+{"t": 1796398081.382, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "securite", "succes": true, "tentatives": 1, "duree": 29.7}
+{"t": 1796398081.383, "type": "enqueteur", "axe": "securite", "sous_agent": "", "fichiers": 14, "lots": 1, "proposes": 12}
+{"t": 1796398084.472, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "greenit", "succes": true, "tentatives": 1, "duree": 3.09}
+{"t": 1796398084.472, "type": "enqueteur", "axe": "greenit", "sous_agent": "front", "fichiers": 1, "lots": 1, "proposes": 0}
+{"t": 1796398114.518, "type": "llm", "backend": "claude-cli:haiku", "etape": "enqueteur", "regle": "greenit", "succes": true, "tentatives": 1, "duree": 30.04}
+{"t": 1796398114.518, "type": "enqueteur", "axe": "greenit", "sous_agent": "back", "fichiers": 12, "lots": 1, "proposes": 10}
+{"t": 1796398114.519, "type": "doublon_enqueteur", "regle": "a11y.titre-page-manquant", "fichier": "src/templates/confirmation.html", "ligne": 3}
+{"t": 1796398114.519, "type": "doublon_enqueteur", "regle": "sec.login-sans-limite", "fichier": "src/routes/auth.js", "ligne": 27}
+{"t": 1796398114.519, "type": "rejet_enqueteur", "regle": "sec.secret-code-en-dur", "fichier": "src/utils/mail.js", "ligne": 10, "raison": "extrait introuvable à la ligne citée"}
+{"t": 1796398114.519, "type": "doublon_enqueteur", "regle": "green.donnees-sans-purge", "fichier": "src/routes/export.js", "ligne": 23}
+{"t": 1796398114.52, "type": "doublon_enqueteur", "regle": "green.dependance-dev-en-prod", "fichier": "package.json", "ligne": 22}
+{"t": 1796398114.52, "type": "verification_enqueteur", "proposes": 25, "gardes": 20}
+{"t": 1796398122.671, "type": "llm", "backend": "claude-cli:haiku", "etape": "redacteur", "regle": "", "succes": true, "tentatives": 1, "duree": 8.15}
+{"t": 1796398122.672, "type": "redacteur", "priorites": ["SEC-008", "SEC-006", "SEC-001", "SEC-004", "SEC-005", "SEC-007", "SEC-002", "SEC-003"]}
+{"t": 1796398122.676, "type": "fin", "constats": 38, "duree": 127.1, "compteurs": {"llm_appels": 32, "doublons_enqueteur": 4, "rejets_enqueteur": 1}}

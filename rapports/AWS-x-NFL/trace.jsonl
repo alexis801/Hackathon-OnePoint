@@ -1,0 +1,4 @@
+{"t": 1796397715.022, "type": "debut", "depot": "AWS-x-NFL", "axes": ["accessibilite", "securite", "greenit"], "backend": "claude-cli:haiku", "enqueteur": true}
+{"t": 1796397715.022, "type": "inventaire", "fichiers": 29023, "assets": 219, "generes": ["analysis/out/", "web/.next/", "web/node_modules/", "web/.next-coach/standalone/node_modules/", "web/.next-coach/static/chunks/next/dist/"], "manifestes": ["package.json", "analysis/requirements.txt", "deploy/docker-compose.yml", "web/Dockerfile", "web/docker-compose.yml", "web/package.json", "web/.next-coach/package.json", "web/.next-coach/standalone/package.json", "web/.next-coach/standalone/.next-coach/package.json", "web/.next-coach/types/package.json"], "illisibles": []}
+{"t": 1796397715.25, "type": "scanner", "axe": "accessibilite", "candidats": 30, "certains": 9, "duree": 0.22}
+{"t": 1796397718.978, "type": "scanner", "axe": "securite", "candidats": 13, "certains": 5, "duree": 3.73}
