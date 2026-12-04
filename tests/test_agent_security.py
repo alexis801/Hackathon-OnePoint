@@ -1,4 +1,4 @@
-"""Tests de l'agent sécurité (agents/security/), étape 1 : l'agent juge.
+"""Tests de l'agent sécurité (agents/security/) : l'agent juge et l'agent enquêteur.
 
 Aucun appel réseau ni LLM : un faux backend remplace le modèle, gitleaks et npm sont rendus absents.
 """
@@ -273,7 +273,6 @@ def test_main_bout_en_bout(tmp_path):
     rapport = AuditReport.model_validate_json(chemin.read_text(encoding="utf-8"))
     assert rapport.agent == "juge" and rapport.findings
     assert "aucun" in rapport.summary
-    assert any("--enqueteur" in lim for lim in rapport.limitations)
     assert (sortie / "sec-sql-concat" / "trace.jsonl").is_file()
     assert "Rapport généré" in proc.stdout
 
@@ -282,3 +281,162 @@ def test_main_chemin_invalide_code_non_nul(tmp_path):
     proc = _lancer(str(tmp_path / "absent"), "--sortie", str(tmp_path / "r"), tmp_path=tmp_path)
     assert proc.returncode != 0
     assert "introuvable" in proc.stderr
+
+
+# --- agent enquêteur ------------------------------------------------------------------
+
+LIGNE_REELLE = 18  # tests/fixtures/sec-sql-concat/app.py : route sans authentification, loin des constats du juge
+
+
+def constat_enqueteur(fichier="app.py", ligne=LIGNE_REELLE, extrait='@app.route("/user")', **autres) -> dict:
+    """Un ConstatEnqueteur (auditor/contrat.py) tel que le modèle le renverrait."""
+    return {"regle": "sec.route-sans-auth", "titre": "Route sans authentification", "severite": "majeure",
+            "fichier": fichier, "ligne": ligne, "extrait": extrait,
+            "probleme": "N'importe qui lit les utilisateurs.", "correction": "Exiger une session.", **autres}
+
+
+def repondre_enqueteur(*constats: dict):
+    """Réponse RapportEnqueteur pour l'enquêteur ; toute autre étape (juge) est une erreur de test."""
+    def reponses(consigne, message):
+        assert "auditeur de code expert" in consigne, "seul l'enquêteur doit appeler le modèle ici"
+        return json.dumps({"constats": list(constats)})
+    return reponses
+
+
+def juge_puis_enqueteur(fixture: str, reponses, actif: bool = True):
+    """Juge sans modèle (constats déterministes), puis enquêteur branché sur le faux backend."""
+    sans_modele()
+    inv = Inventaire.depuis(FIXTURES / fixture)
+    juge_res = agents_secu.agent_juge(inv, inv.nom, paralleles=1)
+    b = brancher(reponses)
+    return agents_secu.agent_enqueteur(inv, inv.nom, juge_res.constats, actif=actif), juge_res, b
+
+
+def test_enqueteur_non_demande_rapport_vide(tmp_path):
+    b = brancher(lambda c, m: pytest.fail("le modèle ne doit pas être appelé"))
+    inv = Inventaire.depuis(FIXTURES / "sec-sql-concat")
+    res = agents_secu.agent_enqueteur(inv, inv.nom, [], actif=False)
+    assert not b.appels
+    rapport = AuditReport.model_validate_json(json.dumps(res.rapport.model_dump()))
+    assert rapport.agent == "enqueteur" and rapport.findings == []
+    assert rapport.limitations == ["enquêteur non demandé (--enqueteur)"]
+    assert "--enqueteur" in rapport.summary
+    assert res.regles == {} and res.constats == []
+
+
+def test_enqueteur_sans_modele_rapport_vide():
+    sans_modele()
+    inv = Inventaire.depuis(FIXTURES / "sec-sql-concat")
+    res = agents_secu.agent_enqueteur(inv, inv.nom, [], actif=True)
+    rapport = AuditReport.model_validate(res.rapport.model_dump())
+    assert rapport.findings == []
+    assert rapport.limitations == ["enquêteur impossible sans modèle (AUDIT_LLM=aucun)"]
+    assert "AUDIT_LLM=aucun" in rapport.summary
+
+
+def test_enqueteur_garde_le_vrai_et_rejette_l_invente(capsys):
+    vrai = constat_enqueteur()
+    invente = constat_enqueteur(ligne=5, extrait="db.execute(user_input)  # n'existe pas")
+    res, _, b = juge_puis_enqueteur("sec-sql-concat", repondre_enqueteur(vrai, invente))
+    assert b.appels
+    assert "Attention : l'enquêteur envoie les fichiers source" in capsys.readouterr().out
+    findings = res.rapport.findings
+    assert [f.id for f in findings] == ["SEC-ENQ-001"]
+    f = findings[0]
+    assert (f.file, f.line) == ("app.py", LIGNE_REELLE)
+    assert (f.category, f.verification, f.confidence, f.severity) == ("securite", "manual", "medium", "high")
+    assert f.code_evidence == '@app.route("/user")'  # la ligne réelle, pas la copie du modèle
+    assert res.regles == {"SEC-ENQ-001": "sec.route-sans-auth"}
+    assert len(res.constats) == 1
+    lims = res.rapport.limitations
+    assert any("2 constat(s) proposé(s)" in lim and "1 gardé(s)" in lim and "1 rejeté(s)" in lim
+               and "1 extrait(s) introuvable(s)" in lim and "0 doublon(s)" in lim for lim in lims), lims
+    assert "petit modèle, résultats de l'enquêteur limités" in lims  # le faux backend est un ollama
+
+
+def test_enqueteur_rejette_un_doublon_du_juge():
+    sans_modele()
+    inv = Inventaire.depuis(FIXTURES / "sec-sql-concat")
+    deja = agents_secu.agent_juge(inv, inv.nom).constats
+    cible = next(c for c in deja if c.emplacements[0].fichier == "app.py")
+    ligne = cible.emplacements[0].ligne
+    extrait = inv.lignes("app.py")[ligne - 2].strip() or inv.lignes("app.py")[ligne - 1].strip()
+    doublon = constat_enqueteur(ligne=ligne - 1, extrait=extrait, regle="sec.injection-indirecte")
+    res, _, _ = juge_puis_enqueteur("sec-sql-concat", repondre_enqueteur(doublon))
+    assert res.rapport.findings == []
+    assert any("1 rejeté(s)" in lim and "1 doublon(s) du juge" in lim for lim in res.rapport.limitations)
+
+
+def test_enqueteur_enveloppe_identique_au_template_et_sans_secret(tmp_path):
+    fuite = constat_enqueteur(
+        fichier="src/config.js", ligne=4, extrait='const awsExemple = "AKIAIOSFODNN7EXAMPLE";',
+        regle="injection-indirecte", probleme="La clé AKIAIOSFODNN7EXAMPLE fuit.",
+        correction='Retirer "AKIAIOSFODNN7EXAMPLE" du code.',
+    )
+    res, _, _ = juge_puis_enqueteur("sec-secret-en-dur", repondre_enqueteur(fuite))
+    chemin = tmp_path / "agent-enqueteur.json"
+    chemin.write_text(json.dumps(res.rapport.model_dump(), ensure_ascii=False, indent=2), encoding="utf-8")
+    texte = chemin.read_text(encoding="utf-8")
+    brut = json.loads(texte)
+    AuditReport.model_validate(brut)
+    assert set(brut) == set(TEMPLATE)
+    assert brut["agent"] == "enqueteur"
+    if brut["findings"]:  # gardé seulement si le juge ne l'a pas déjà signalé
+        for f in brut["findings"]:
+            assert set(f) == set(TEMPLATE["findings"][0])
+    assert "AKIAIOSFODNN7EXAMPLE" not in texte
+
+
+def test_enqueteur_constat_hors_juge_sans_secret_en_clair(tmp_path):
+    """Constat gardé (pas de juge) dont le modèle recopie une clé : tout est masqué."""
+    inv = Inventaire.depuis(FIXTURES / "sec-secret-en-dur")
+    brancher(repondre_enqueteur(constat_enqueteur(
+        fichier="src/config.js", ligne=4, extrait='const awsExemple = "AKIAIOSFODNN7EXAMPLE";',
+        probleme="La clé AKIAIOSFODNN7EXAMPLE fuit.", correction='Retirer "AKIAIOSFODNN7EXAMPLE".',
+    )))
+    res = agents_secu.agent_enqueteur(inv, inv.nom, [], actif=True)
+    assert [f.id for f in res.rapport.findings] == ["SEC-ENQ-001"]
+    texte = json.dumps(res.rapport.model_dump(), ensure_ascii=False)
+    assert "AKIAIOSFODNN7EXAMPLE" not in texte
+    assert "****" in texte
+    for f in json.loads(texte)["findings"]:
+        assert set(f) == set(TEMPLATE["findings"][0])
+
+
+def test_enqueteur_echec_du_modele_ne_plante_pas():
+    res, _, b = juge_puis_enqueteur("sec-sql-concat", lambda c, m: ErreurLLM("hors service"))
+    assert b.appels
+    assert res.rapport.findings == []
+    assert any("non analysé" in lim for lim in res.rapport.limitations)
+    assert any("0 constat(s) proposé(s)" in lim for lim in res.rapport.limitations)
+
+
+def test_enqueteur_erreur_inattendue_ecrite_dans_limitations(monkeypatch):
+    def plante(*args, **kwargs):
+        raise RuntimeError("panne imprévue")
+
+    monkeypatch.setattr(agents_secu.enqueteur, "enqueter", plante)
+    res, _, _ = juge_puis_enqueteur("sec-sql-concat", repondre_enqueteur())
+    assert res.rapport.findings == []
+    assert any("enquêteur interrompu" in lim and "panne imprévue" in lim for lim in res.rapport.limitations)
+
+
+def test_main_enqueteur_ecrit_les_deux_json(tmp_path):
+    sortie = tmp_path / "rapports"
+    proc = _lancer("tests/fixtures/sec-xss", "--enqueteur", "--sortie", str(sortie), tmp_path=tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    dossier = sortie / "sec-xss"
+    juge_ = AuditReport.model_validate_json((dossier / "agent-juge.json").read_text(encoding="utf-8"))
+    enq = AuditReport.model_validate_json((dossier / "agent-enqueteur.json").read_text(encoding="utf-8"))
+    assert juge_.agent == "juge" and enq.agent == "enqueteur"
+    assert enq.findings == []
+    assert "enquêteur impossible sans modèle (AUDIT_LLM=aucun)" in enq.limitations
+    assert "Enquêteur : 0 finding(s)" in proc.stdout
+
+
+def test_main_sans_option_enqueteur_non_demande(tmp_path):
+    sortie = tmp_path / "rapports"
+    proc = _lancer("tests/fixtures/sec-xss", "--sortie", str(sortie), tmp_path=tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    enq = AuditReport.model_validate_json((sortie / "sec-xss" / "agent-enqueteur.json").read_text(encoding="utf-8"))
+    assert enq.limitations == ["enquêteur non demandé (--enqueteur)"]

@@ -2,7 +2,8 @@
 
     python agents/security/main.py <chemin-du-depot> [--enqueteur] [--sortie DOSSIER] [--paralleles N]
 
-Écrit <sortie>/<nom-du-depot>/agent-juge.json (par défaut agents/security/reports/<nom>/).
+Écrit <sortie>/<nom-du-depot>/agent-juge.json et agent-enqueteur.json (par défaut agents/security/reports/<nom>/).
+L'enquêteur ne tourne qu'avec --enqueteur et un modèle ; sinon son JSON est vide et dit pourquoi.
 Le dépôt audité n'est jamais exécuté : il est lu à travers l'Inventaire du moteur (auditor/).
 """
 
@@ -25,10 +26,8 @@ from auditor import llm as moteur_llm  # noqa: E402
 from auditor.trace import Trace, definir_trace  # noqa: E402
 
 from agent import llm  # noqa: E402
-from agent.agents import agent_juge, build_report  # noqa: E402,F401  (build_report réexporté)
+from agent.agents import agent_enqueteur, agent_juge, build_report  # noqa: E402,F401  (build_report réexporté)
 from agent.project import DepotIntrouvable, construire_inventaire  # noqa: E402
-
-LIMITE_ENQUETEUR = "--enqueteur demandé : l'agent enquêteur n'est pas encore disponible, option ignorée"
 
 
 def write_json(path: Path, payload: dict) -> None:
@@ -49,8 +48,19 @@ def configurer_llm() -> tuple[moteur_llm.Config, list[str]]:
         return cfg, [f"configuration du modèle invalide ({erreur}) : repli sur aucun modèle"]
 
 
+def _bilan(nom: str, findings: list) -> str:
+    par_verification: dict[str, int] = {}
+    for f in findings:
+        par_verification[f.verification] = par_verification.get(f.verification, 0) + 1
+    detail = ", ".join(f"{n} {v}" for v, n in sorted(par_verification.items())) or "aucun"
+    return f"{nom} : {len(findings)} finding(s) ({detail})"
+
+
 def run(project: Path, sortie: Path, enqueteur: bool = False, paralleles: int = 4) -> Path:
-    """Lance l'agent juge et renvoie le chemin de agent-juge.json. Lève DepotIntrouvable si le chemin est invalide."""
+    """Lance le juge puis l'enquêteur ; renvoie le chemin de agent-juge.json.
+
+    Lève DepotIntrouvable si le chemin est invalide.
+    """
     inv = construire_inventaire(project)
     cfg, limites_config = configurer_llm()
 
@@ -66,22 +76,25 @@ def run(project: Path, sortie: Path, enqueteur: bool = False, paralleles: int = 
     resultat = agent_juge(inv, inv.nom, paralleles=paralleles)
     rapport = resultat.rapport
     rapport.limitations = limites_config + rapport.limitations
-    if enqueteur:
-        rapport.limitations.append(LIMITE_ENQUETEUR)
-
     chemin = dossier / "agent-juge.json"
     write_json(chemin, rapport.model_dump())
 
+    print("\nAgent enquêteur : " + ("recherche de ce que les regex ratent..." if enqueteur else "non demandé"))
+    res_enq = agent_enqueteur(inv, inv.nom, resultat.constats, actif=enqueteur)
+    rapport_enq = res_enq.rapport
+    rapport_enq.limitations = limites_config + rapport_enq.limitations
+    chemin_enq = dossier / "agent-enqueteur.json"
+    write_json(chemin_enq, rapport_enq.model_dump())
+
     # Bilan de l'analyse.
-    par_verification: dict[str, int] = {}
-    for f in rapport.findings:
-        par_verification[f.verification] = par_verification.get(f.verification, 0) + 1
-    detail = ", ".join(f"{n} {v}" for v, n in sorted(par_verification.items())) or "aucun"
     print("\nAgents terminés.")
-    print(f"Juge : {len(rapport.findings)} finding(s) ({detail})")
-    if rapport.limitations:
-        print(f"Limites : {len(rapport.limitations)} (voir le JSON)")
+    print(_bilan("Juge", rapport.findings))
+    print(_bilan("Enquêteur", rapport_enq.findings))
+    limites = len(rapport.limitations) + len(rapport_enq.limitations)
+    if limites:
+        print(f"Limites : {limites} (voir les JSON)")
     print(f"Rapport généré : {chemin}")
+    print(f"Rapport généré : {chemin_enq}")
     return chemin
 
 
@@ -91,7 +104,7 @@ def main() -> None:
     parser.add_argument("project", help="Chemin du dépôt à auditer")
     parser.add_argument(
         "--enqueteur", action="store_true",
-        help="Lance aussi l'agent enquêteur (pas encore disponible : noté dans limitations)",
+        help="Lance aussi l'agent enquêteur (envoie les fichiers source, secrets masqués, au modèle)",
     )
     parser.add_argument(
         "--sortie", type=Path, default=DOSSIER_AGENT / "reports",
