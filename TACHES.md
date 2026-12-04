@@ -30,10 +30,12 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 -
 
 **Fait**
--
+- [11h50] Socle du module : registre `REGLES` isolé par try/except, `_candidat` qui masque toujours `extrait` et `indice`, `masquer_secret`, helpers de parcours (`auditeur/axes/securite.py`)
+- [11h50] Règles `sec.fichier-sensible` et `sec.env-hors-gitignore`, fixtures `sec-fichier-sensible/` et `sec-env-hors-gitignore/`, 42 tests (`tests/test_securite.py`)
+- [11h50] Documentation : `CHANGELOG.md` (sous-section P2) et `docs/securite.md` ; un test vérifie que chaque règle `sec.*` y figure
 
 **Bloqué / besoin de quelqu'un**
--
+- P4 : ajouter dans `README.md` un lien vers `docs/securite.md` et `CHANGELOG.md`
 
 **Demandes reçues**
 -
