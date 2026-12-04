@@ -6,7 +6,7 @@ Les agents écrivent chacun un JSON dans la même enveloppe que [`agents/Templat
 | --- | --- | --- | --- |
 | Juge | `reports/<nom-du-depot>/agent-juge.json` | disponible | Le scanner sécurité (`auditor/axes/securite.py`) trouve les candidats ; le juge LLM (`auditor/juge.py`) tranche chaque candidat incertain : vrai problème ? sévérité ? correction ? |
 | Enquêteur | `reports/<nom-du-depot>/agent-enqueteur.json` | disponible (`--enqueteur`) | Cherche ce que les regex ratent (route sans authentification, IDOR, injection indirecte…) ; chaque extrait cité est vérifié par le code. |
-| Conformité | `agent-conformite.json` | à venir | Associe chaque finding à l'OWASP Top 10, une CWE et une fiche OWASP Cheat Sheet, sans créer de finding. |
+| Conformité | `reports/<nom-du-depot>/agent-conformite.json` | disponible | Associe chaque finding du juge et de l'enquêteur à l'OWASP Top 10 2021, une CWE et une fiche OWASP Cheat Sheet, sans créer de finding (`findings: []`, `mappings` rempli). |
 
 Le moteur `auditor/` est réutilisé par import, sans copie. Le dépôt audité n'est jamais exécuté ni installé : il est lu à travers l'`Inventaire`.
 
@@ -38,6 +38,22 @@ Le juge ne voit que ce que les regex ont trouvé. L'enquêteur lit les fichiers 
 - `regles` garde la correspondance `SEC-ENQ-NNN` → règle `sec.*` pour l'agent conformité.
 - Un échec du modèle n'arrête pas l'agent : un lot en échec est sauté et compté dans `limitations`, une erreur imprévue est écrite dans `limitations` et le rapport reste valide.
 
+### Agent conformité
+
+Il lit les findings du juge et de l'enquêteur, avec leur règle `sec.*` (`ResultatAgent.regles`), et écrit **exactement une correspondance par finding**. Il ne crée, ne modifie ni ne supprime aucun finding.
+
+| Règle du finding | Correspondance | `mapping_confidence` | Appel au modèle |
+| --- | --- | --- | --- |
+| Une des 15 règles du scanner | Table `CORRESPONDANCES` de `agent/referentiels.py`, identique à [`docs/securite-owasp.md`](../../docs/securite-owasp.md) (un test le vérifie) | `high` | aucun |
+| Hors table (règles de l'enquêteur : `sec.ssrf`, `sec.idor`…), avec un modèle | Proposée par le modèle, validée par le code | `medium` au plus ; `low` si une valeur est refusée ou sans catégorie OWASP | un par finding |
+| Hors table, `AUDIT_LLM=aucun` ou échec du modèle | `null` partout | `low` | — |
+
+- **Un appel court par finding** (`auditor.llm.demander`, étape `conformite`) : la consigne `CONSIGNE_CONFORMITE` fait moins de 20 lignes (« n'invente jamais d'identifiant, `null` en cas de doute, ne crée aucun finding ») ; le message ne contient que la règle, le titre, l'explication et l'extrait, masqués. Le `finding_id` est posé par le code, jamais par le modèle.
+- **Validation par le code** : `owasp_top10` doit être une des 10 catégories 2021 (libellé officiel anglais, ex. `"A03:2021 Injection"` ; `A03:2021-Injection` ou le code seul sont normalisés, un code et un libellé qui ne vont pas ensemble sont refusés), `cwe` doit respecter `^CWE-\d+$`, `cheat_sheet` doit être dans la liste fermée `CHEAT_SHEETS` (30 fiches de l'OWASP Cheat Sheet Series). Une valeur refusée devient `null` et la correspondance passe en `low`.
+- `manual_checks` liste ce qu'il faut vérifier pour chaque correspondance incertaine (« Vérifier la catégorie OWASP de SEC-ENQ-002 », « Vérifier la CWE de … », « Vérifier la fiche OWASP Cheat Sheet de … »).
+- `limitations` rappelle que l'analyse est statique et que les références incertaines restent à `null`, et compte les correspondances laissées à `null` (sans modèle, échec du modèle) et les références refusées.
+- `main.py` **lève `RuntimeError`** (code de sortie non nul, `agent-conformite.json` non écrit) si le rapport de conformité contient un finding ou cite un `finding_id` inconnu, comme l'agent accessibilité.
+
 ## Installation
 
 Depuis la racine du dépôt :
@@ -59,7 +75,7 @@ python agents/security/main.py <chemin-du-depot> [--enqueteur] [--sortie DOSSIER
 AUDIT_LLM=aucun python agents/security/main.py tests/fixtures/sec-secret-en-dur --sortie /tmp/sec
 ```
 
-Les JSON sont écrits dans `<sortie>/<nom-du-depot>/agent-juge.json` et `agent-enqueteur.json` (par défaut `agents/security/reports/<nom>/`), avec la trace des appels dans `trace.jsonl` à côté (ignorée par Git). Le code de sortie n'est non nul que si le chemin du dépôt est invalide.
+Les JSON sont écrits dans `<sortie>/<nom-du-depot>/agent-juge.json`, `agent-enqueteur.json` et `agent-conformite.json` (par défaut `agents/security/reports/<nom>/`, exemple versionné : `reports/sec-secret-en-dur/`), avec la trace des appels dans `trace.jsonl` à côté (ignorée par Git). Le code de sortie n'est non nul que si le chemin du dépôt est invalide ou si l'agent conformité crée un finding ou cite un finding inconnu.
 
 ## Réglages
 
@@ -82,4 +98,5 @@ gitleaks et `npm` sont utilisés s'ils sont installés, avec repli sur les regex
 - L'enquêteur dépend fortement du modèle : avec un petit modèle, il trouve peu et se trompe souvent (les constats inventés sont rejetés, pas les erreurs de jugement sur une ligne réelle). Ses findings sont en `verification: manual` : à relire.
 - Un fichier de plus de 60 000 caractères est tronqué pour l'enquêteur ; un constat d'enquêteur proche (±2 lignes) d'un constat du juge est écarté, même s'il décrit un autre problème.
 - Les règles du scanner et leurs limites sont décrites dans [`docs/securite.md`](../../docs/securite.md). Un résultat vide ne signifie pas que le dépôt est sûr.
-- Aucun secret en clair : extraits, explications et corrections passent par `auditor.masquage.masquer` (4 caractères puis `****`), même si le modèle recopie une valeur.
+- Correspondances : seules les 15 règles du scanner ont une correspondance certaine. Pour une règle de l'enquêteur, la correspondance vient du modèle (au mieux `medium`) ou reste à `null` ; une référence plausible mais fausse qui passe les listes fermées (ex. une CWE voisine) n'est pas détectée. La table retient une seule catégorie et une seule CWE par règle : la seconde est citée dans `justification`.
+- Aucun secret en clair : extraits, explications, corrections et justifications passent par `auditor.masquage.masquer` (4 caractères puis `****`), même si le modèle recopie une valeur.

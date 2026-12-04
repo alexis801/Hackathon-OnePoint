@@ -2,8 +2,10 @@
 
     python agents/security/main.py <chemin-du-depot> [--enqueteur] [--sortie DOSSIER] [--paralleles N]
 
-Écrit <sortie>/<nom-du-depot>/agent-juge.json et agent-enqueteur.json (par défaut agents/security/reports/<nom>/).
+Écrit <sortie>/<nom-du-depot>/agent-juge.json, agent-enqueteur.json et agent-conformite.json
+(par défaut agents/security/reports/<nom>/).
 L'enquêteur ne tourne qu'avec --enqueteur et un modèle ; sinon son JSON est vide et dit pourquoi.
+L'agent conformité associe chaque finding à l'OWASP Top 10 2021, une CWE et une fiche OWASP Cheat Sheet.
 Le dépôt audité n'est jamais exécuté : il est lu à travers l'Inventaire du moteur (auditor/).
 """
 
@@ -26,8 +28,9 @@ from auditor import llm as moteur_llm  # noqa: E402
 from auditor.trace import Trace, definir_trace  # noqa: E402
 
 from agent import llm  # noqa: E402
-from agent.agents import agent_enqueteur, agent_juge, build_report  # noqa: E402,F401  (build_report réexporté)
+from agent.agents import agent_conformite, agent_enqueteur, agent_juge, build_report  # noqa: E402,F401
 from agent.project import DepotIntrouvable, construire_inventaire  # noqa: E402
+from agent.schemas import AuditReport  # noqa: E402
 
 
 def write_json(path: Path, payload: dict) -> None:
@@ -48,6 +51,15 @@ def configurer_llm() -> tuple[moteur_llm.Config, list[str]]:
         return cfg, [f"configuration du modèle invalide ({erreur}) : repli sur aucun modèle"]
 
 
+def controler_conformite(rapport: AuditReport, ids_connus: set[str]) -> None:
+    """Lève RuntimeError si l'agent conformité a créé un finding ou cite un finding_id inconnu."""
+    if rapport.findings:
+        raise RuntimeError("L'agent conformité a créé des findings alors que ce n'est pas autorisé.")
+    inconnus = sorted({m.finding_id for m in rapport.mappings} - ids_connus)
+    if inconnus:
+        raise RuntimeError(f"L'agent conformité cite des findings inconnus : {', '.join(inconnus)}")
+
+
 def _bilan(nom: str, findings: list) -> str:
     par_verification: dict[str, int] = {}
     for f in findings:
@@ -57,9 +69,10 @@ def _bilan(nom: str, findings: list) -> str:
 
 
 def run(project: Path, sortie: Path, enqueteur: bool = False, paralleles: int = 4) -> Path:
-    """Lance le juge puis l'enquêteur ; renvoie le chemin de agent-juge.json.
+    """Lance le juge, l'enquêteur puis l'agent conformité ; renvoie le chemin de agent-juge.json.
 
-    Lève DepotIntrouvable si le chemin est invalide.
+    Lève DepotIntrouvable si le chemin est invalide, RuntimeError si l'agent conformité crée un finding
+    ou cite un finding inconnu.
     """
     inv = construire_inventaire(project)
     cfg, limites_config = configurer_llm()
@@ -86,15 +99,24 @@ def run(project: Path, sortie: Path, enqueteur: bool = False, paralleles: int = 
     chemin_enq = dossier / "agent-enqueteur.json"
     write_json(chemin_enq, rapport_enq.model_dump())
 
+    print("\nAgent conformité : correspondances OWASP Top 10 / CWE / Cheat Sheet...")
+    rapport_conf = agent_conformite(resultat, res_enq, inv.nom)
+    controler_conformite(rapport_conf, {f.id for f in rapport.findings} | {f.id for f in rapport_enq.findings})
+    rapport_conf.limitations = limites_config + rapport_conf.limitations
+    chemin_conf = dossier / "agent-conformite.json"
+    write_json(chemin_conf, rapport_conf.model_dump())
+
     # Bilan de l'analyse.
     print("\nAgents terminés.")
     print(_bilan("Juge", rapport.findings))
     print(_bilan("Enquêteur", rapport_enq.findings))
-    limites = len(rapport.limitations) + len(rapport_enq.limitations)
+    print(f"Conformité : {len(rapport_conf.mappings)} correspondance(s)")
+    limites = len(rapport.limitations) + len(rapport_enq.limitations) + len(rapport_conf.limitations)
     if limites:
         print(f"Limites : {limites} (voir les JSON)")
     print(f"Rapport généré : {chemin}")
     print(f"Rapport généré : {chemin_enq}")
+    print(f"Rapport généré : {chemin_conf}")
     return chemin
 
 
@@ -120,6 +142,8 @@ def main() -> None:
         run(Path(args.project), args.sortie, enqueteur=args.enqueteur, paralleles=max(1, args.paralleles))
     except DepotIntrouvable as erreur:
         raise SystemExit(f"Erreur : {erreur}")
+    except RuntimeError as erreur:
+        raise SystemExit(f"\nErreur pendant l'audit : {erreur}")
 
 
 if __name__ == "__main__":

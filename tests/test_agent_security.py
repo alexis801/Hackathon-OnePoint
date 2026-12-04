@@ -1,12 +1,14 @@
-"""Tests de l'agent sécurité (agents/security/) : l'agent juge et l'agent enquêteur.
+"""Tests de l'agent sécurité (agents/security/) : l'agent juge, l'agent enquêteur et l'agent conformité.
 
 Aucun appel réseau ni LLM : un faux backend remplace le modèle, gitleaks et npm sont rendus absents.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,10 +34,17 @@ for _nom in [m for m in sys.modules if m == "agent" or m.startswith("agent.")]:
 sys.path.insert(0, str(DOSSIER_AGENT))
 from agent import agents as agents_secu  # noqa: E402
 from agent import llm as agent_llm  # noqa: E402
+from agent import referentiels  # noqa: E402
 from agent.project import DepotIntrouvable, construire_inventaire  # noqa: E402
-from agent.schemas import SEVERITES, AuditReport, SecurityMapping  # noqa: E402
+from agent.schemas import SEVERITES, AuditReport, Finding, SecurityMapping  # noqa: E402
 
-sys.path.remove(str(DOSSIER_AGENT))
+# main.py importé sous un autre nom (pas de conflit avec un autre `main`), avec le même paquet `agent`.
+_spec = importlib.util.spec_from_file_location("main_agent_securite", DOSSIER_AGENT / "main.py")
+main_secu = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(main_secu)
+
+while str(DOSSIER_AGENT) in sys.path:
+    sys.path.remove(str(DOSSIER_AGENT))
 for _nom in [m for m in sys.modules if m == "agent" or m.startswith("agent.")]:
     del sys.modules[_nom]  # les modules restent référencés ici, sans gêner les autres fichiers de tests
 
@@ -440,3 +449,274 @@ def test_main_sans_option_enqueteur_non_demande(tmp_path):
     assert proc.returncode == 0, proc.stderr
     enq = AuditReport.model_validate_json((sortie / "sec-xss" / "agent-enqueteur.json").read_text(encoding="utf-8"))
     assert enq.limitations == ["enquêteur non demandé (--enqueteur)"]
+
+
+# --- agent conformité -----------------------------------------------------------------
+
+DOC_OWASP = RACINE / "docs" / "securite-owasp.md"
+
+
+def finding(id_="SEC-ENQ-001", titre="URL utilisateur passée à requests.get", **autres) -> Finding:
+    valeurs = {
+        "id": id_, "category": "securite", "title": titre, "severity": "high", "file": "app.py", "line": 12,
+        "code_evidence": "requests.get(request.args['url'])",
+        "explanation": "Le serveur appelle une URL choisie par l'utilisateur.",
+        "recommendation": "Liste blanche d'hôtes.", "confidence": "medium", "verification": "manual",
+    }
+    return Finding(**{**valeurs, **autres})
+
+
+def resultat(agent: str, regles: dict[str, str], findings: list[Finding] | None = None) -> agents_secu.ResultatAgent:
+    findings = findings if findings is not None else [finding(id_) for id_ in regles]
+    rapport = agents_secu.build_report(agent=agent, project="demo", findings=findings, manual_checks=[])
+    return agents_secu.ResultatAgent(rapport=rapport, regles=regles)
+
+
+def vide(agent: str) -> agents_secu.ResultatAgent:
+    return resultat(agent, {})
+
+
+def reponse_conformite(**autres) -> str:
+    valeurs = {"justification": "URL utilisateur appelée par le serveur.", "owasp_top10": "A10:2021 Server-Side "
+               "Request Forgery (SSRF)", "cwe": "CWE-918", "cheat_sheet": "Server Side Request Forgery Prevention "
+               "Cheat Sheet", "mapping_confidence": "high"}
+    return json.dumps({**valeurs, **autres})
+
+
+def conformite_ssrf(reponses) -> tuple[AuditReport, FauxBackend]:
+    b = brancher(reponses)
+    rapport = agents_secu.agent_conformite(vide("juge"), resultat("enqueteur", {"SEC-ENQ-001": "sec.ssrf"}), "demo")
+    return rapport, b
+
+
+def test_conformite_enveloppe_du_template_et_aucun_finding(tmp_path):
+    sans_modele()
+    rapport = agents_secu.agent_conformite(juger("sec-sql-concat"), vide("enqueteur"), "sec-sql-concat")
+    chemin = tmp_path / "agent-conformite.json"
+    chemin.write_text(json.dumps(rapport.model_dump(), ensure_ascii=False, indent=2), encoding="utf-8")
+    brut = json.loads(chemin.read_text(encoding="utf-8"))
+    AuditReport.model_validate(brut)
+    assert set(brut) == set(TEMPLATE)
+    assert brut["agent"] == "conformite" and brut["findings"] == []
+    assert brut["mappings"]
+    for m in brut["mappings"]:
+        assert set(m) == set(SecurityMapping.model_fields)
+    assert agents_secu.LIMITE_STATIQUE in brut["limitations"]
+    assert "correspondance(s)" in brut["summary"]
+
+
+def test_une_correspondance_par_finding_du_juge_et_de_l_enqueteur():
+    vrai = constat_enqueteur()
+    res_enq, res_juge, _ = juge_puis_enqueteur("sec-sql-concat", repondre_enqueteur(vrai))
+    assert res_juge.rapport.findings and res_enq.rapport.findings
+    brancher(lambda c, m: reponse_conformite(owasp_top10="A01:2021 Broken Access Control", cwe="CWE-306",
+                                             cheat_sheet="Authorization Cheat Sheet"))
+    rapport = agents_secu.agent_conformite(res_juge, res_enq, "sec-sql-concat")
+    ids = [f.id for f in res_juge.rapport.findings + res_enq.rapport.findings]
+    assert sorted(m.finding_id for m in rapport.mappings) == sorted(ids)
+    par_id = {m.finding_id: m for m in rapport.mappings}
+    for f in res_juge.rapport.findings:
+        m = par_id[f.id]
+        assert (m.owasp_top10, m.cwe, m.cheat_sheet) == (
+            "A03:2021 Injection", "CWE-89", "SQL Injection Prevention Cheat Sheet")
+        assert m.mapping_confidence == "high"
+    enq = par_id["SEC-ENQ-001"]
+    assert (enq.owasp_top10, enq.cwe, enq.cheat_sheet) == (
+        "A01:2021 Broken Access Control", "CWE-306", "Authorization Cheat Sheet")
+    assert rapport.findings == []
+
+
+def test_regles_de_la_table_sans_appel_au_modele():
+    sans_modele()
+    res_juge = juger("sec-secret-en-dur")
+    b = brancher(lambda c, m: pytest.fail("une règle de la table ne doit pas appeler le modèle"))
+    rapport = agents_secu.agent_conformite(res_juge, vide("enqueteur"), "sec-secret-en-dur")
+    assert b.appels == []
+    assert len(rapport.mappings) == len(res_juge.rapport.findings)
+    assert all(m.mapping_confidence == "high" for m in rapport.mappings)
+    assert rapport.manual_checks == []
+
+
+def test_hors_table_reponse_valide_reprise():
+    rapport, b = conformite_ssrf(lambda c, m: reponse_conformite())
+    assert len(b.appels) == 1
+    consigne, message = b.appels[0]
+    assert consigne.startswith(agents_secu.CONSIGNE_CONFORMITE)
+    assert "Règle : sec.ssrf" in message and "SEC-ENQ-001" not in message
+    [m] = rapport.mappings
+    assert m.finding_id == "SEC-ENQ-001"
+    assert m.owasp_top10 == "A10:2021 Server-Side Request Forgery (SSRF)"
+    assert m.cwe == "CWE-918"
+    assert m.cheat_sheet == "Server Side Request Forgery Prevention Cheat Sheet"
+    assert m.mapping_confidence == "medium"  # le modèle plafonne à medium : seule la table donne high
+    assert rapport.manual_checks == []
+    assert "1 par le modèle" in rapport.summary
+
+
+def test_hors_table_reponse_inventee_null_et_low():
+    rapport, _ = conformite_ssrf(lambda c, m: reponse_conformite(
+        owasp_top10="A11:2021 Prompt Injection", cwe="CWE-abc", cheat_sheet="Super Secure Coding Cheat Sheet"))
+    [m] = rapport.mappings
+    assert (m.owasp_top10, m.cwe, m.cheat_sheet) == (None, None, None)
+    assert m.mapping_confidence == "low"
+    assert "Vérifier la catégorie OWASP de SEC-ENQ-001" in rapport.manual_checks
+    assert "Vérifier la CWE de SEC-ENQ-001" in rapport.manual_checks
+    assert "Vérifier la fiche OWASP Cheat Sheet de SEC-ENQ-001" in rapport.manual_checks
+    assert any("3 référence(s) proposée(s) par le modèle hors des listes fermées" in lim
+               for lim in rapport.limitations)
+
+
+def test_hors_table_une_seule_valeur_inventee_abaisse_a_low():
+    rapport, _ = conformite_ssrf(lambda c, m: reponse_conformite(cwe="918"))
+    [m] = rapport.mappings
+    assert m.owasp_top10 == "A10:2021 Server-Side Request Forgery (SSRF)"
+    assert m.cwe is None and m.mapping_confidence == "low"
+    assert rapport.manual_checks == ["Vérifier la CWE de SEC-ENQ-001"]
+
+
+def test_finding_id_pose_par_le_code():
+    rapport, _ = conformite_ssrf(lambda c, m: json.dumps({**json.loads(reponse_conformite()),
+                                                         "finding_id": "SEC-ENQ-999"}))
+    assert [m.finding_id for m in rapport.mappings] == ["SEC-ENQ-001"]
+
+
+def test_hors_table_sans_modele_null_et_limite():
+    sans_modele()
+    rapport = agents_secu.agent_conformite(vide("juge"), resultat("enqueteur", {"SEC-ENQ-001": "sec.ssrf"}), "demo")
+    [m] = rapport.mappings
+    assert (m.owasp_top10, m.cwe, m.cheat_sheet, m.mapping_confidence) == (None, None, None, "low")
+    assert any("AUDIT_LLM=aucun" in lim and "1 correspondance(s)" in lim for lim in rapport.limitations)
+    assert "Vérifier la catégorie OWASP de SEC-ENQ-001" in rapport.manual_checks
+
+
+def test_hors_table_erreur_llm_null_et_limite():
+    rapport, b = conformite_ssrf(lambda c, m: ErreurLLM("hors service"))
+    assert b.appels
+    [m] = rapport.mappings
+    assert (m.owasp_top10, m.mapping_confidence) == (None, "low")
+    assert any("1 correspondance(s) laissée(s) à null : échec du modèle" in lim for lim in rapport.limitations)
+
+
+def test_conformite_ne_fuit_aucun_secret():
+    fuite = finding(code_evidence='key = "AKIAIOSFODNN7EXAMPLE"', explanation="La clé AKIAIOSFODNN7EXAMPLE fuit.")
+    b = brancher(lambda c, m: reponse_conformite(justification="Clé AKIAIOSFODNN7EXAMPLE exposée."))
+    rapport = agents_secu.agent_conformite(
+        vide("juge"), resultat("enqueteur", {"SEC-ENQ-001": "sec.ssrf"}, [fuite]), "demo")
+    assert "AKIAIOSFODNN7EXAMPLE" not in b.appels[0][1]
+    assert "AKIAIOSFODNN7EXAMPLE" not in json.dumps(rapport.model_dump(), ensure_ascii=False)
+
+
+def test_consigne_conformite_courte():
+    consigne = agents_secu.CONSIGNE_CONFORMITE
+    assert len(consigne.strip().splitlines()) <= 20
+    assert "N'invente jamais d'identifiant" in consigne
+    assert "null" in consigne
+    assert "Ne crée aucun finding" in consigne
+
+
+@pytest.mark.parametrize("valeur, attendu", [
+    ("A03:2021 Injection", "A03:2021 Injection"),
+    ("A03:2021-Injection", "A03:2021 Injection"),
+    ("a10:2021 server-side request forgery (ssrf)", "A10:2021 Server-Side Request Forgery (SSRF)"),
+    ("A01:2021", "A01:2021 Broken Access Control"),
+    ("A11:2021 Prompt Injection", None),
+    ("A03:2021 Broken Access Control", None),
+    ("A1:2017 Injection", None),
+    ("Injection", None),
+    (None, None),
+])
+def test_owasp_valide(valeur, attendu):
+    assert referentiels.owasp_valide(valeur) == attendu
+
+
+def test_cwe_et_fiche_valides():
+    assert referentiels.cwe_valide(" cwe-918 ") == "CWE-918"
+    assert referentiels.cwe_valide("CWE-abc") is None
+    assert referentiels.cwe_valide("918") is None
+    assert referentiels.cheat_sheet_valide("sql injection prevention cheat sheet") == (
+        "SQL Injection Prevention Cheat Sheet")
+    assert referentiels.cheat_sheet_valide("Authorization") == "Authorization Cheat Sheet"
+    assert referentiels.cheat_sheet_valide("Super Secure Coding Cheat Sheet") is None
+
+
+def test_table_couvre_les_regles_du_scanner_et_respecte_les_listes_fermees():
+    assert set(referentiels.CORRESPONDANCES) == {regle for regle, _ in securite.REGLES}
+    assert len(referentiels.CORRESPONDANCES) == 15
+    for regle, entree in referentiels.CORRESPONDANCES.items():
+        assert set(entree) == {"owasp_top10", "cwe", "cheat_sheet", "justification"}, regle
+        assert entree["owasp_top10"] in referentiels.OWASP_TOP10_2021, regle
+        assert entree["cwe"] is None or referentiels.MOTIF_CWE.match(entree["cwe"]), regle
+        assert entree["cheat_sheet"] is None or entree["cheat_sheet"] in referentiels.CHEAT_SHEETS, regle
+        assert entree["justification"], regle
+
+
+def _table_du_document() -> dict[str, tuple[str, str | None, str | None]]:
+    """Règle -> (premier code OWASP « A0x », première CWE ou None, fiche ou None), lus dans docs/securite-owasp.md."""
+    table = {}
+    for ligne in DOC_OWASP.read_text(encoding="utf-8").splitlines():
+        if not ligne.startswith("| `sec."):
+            continue
+        cellules = [c.strip() for c in ligne.strip("|").split("|")]
+        regle = cellules[0].strip("`")
+        owasp = re.search(r"A\d\d", cellules[1]).group(0)
+        cwe = re.search(r"CWE-\d+", cellules[2])
+        fiche = cellules[3] if cellules[3] not in ("—", "") else None
+        table[regle] = (owasp, cwe.group(0) if cwe else None, fiche)
+    return table
+
+
+def test_table_en_code_identique_au_document():
+    doc = _table_du_document()
+    assert list(doc) == list(referentiels.CORRESPONDANCES)
+    for regle, entree in referentiels.CORRESPONDANCES.items():
+        attendu = (entree["owasp_top10"][:3], entree["cwe"], entree["cheat_sheet"])
+        assert doc[regle] == attendu, regle
+
+
+# --- contrôle de main.py et bout en bout ------------------------------------------------
+
+
+def _run_avec_faux_conformite(monkeypatch, tmp_path, faux):
+    monkeypatch.setattr(main_secu, "configurer_llm", lambda: (llm.configurer(
+        Config("aucun", None, None, "http://x", cache=False)), []))
+    monkeypatch.setattr(main_secu, "agent_conformite", faux)
+    return main_secu.run(FIXTURES / "sec-sql-concat", tmp_path / "rapports")
+
+
+def test_faux_agent_conformite_qui_cree_un_finding_leve(monkeypatch, tmp_path):
+    def faux(juge_, enq, projet):
+        rapport = agents_secu.agent_conformite(juge_, enq, projet)
+        rapport.findings = [finding("SEC-CONF-001")]
+        return rapport
+
+    with pytest.raises(RuntimeError, match="créé des findings"):
+        _run_avec_faux_conformite(monkeypatch, tmp_path, faux)
+    assert not (tmp_path / "rapports" / "sec-sql-concat" / "agent-conformite.json").exists()
+
+
+def test_correspondance_d_un_finding_inconnu_leve(monkeypatch, tmp_path):
+    def faux(juge_, enq, projet):
+        rapport = agents_secu.agent_conformite(juge_, enq, projet)
+        rapport.mappings.append(agents_secu.correspondance_nulle("SEC-ENQ-042", "inventé"))
+        return rapport
+
+    with pytest.raises(RuntimeError, match="SEC-ENQ-042"):
+        _run_avec_faux_conformite(monkeypatch, tmp_path, faux)
+
+
+def test_main_ecrit_les_trois_json_sans_secret(tmp_path):
+    sortie = tmp_path / "rapports"
+    proc = _lancer("tests/fixtures/sec-secret-en-dur", "--sortie", str(sortie), tmp_path=tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    dossier = sortie / "sec-secret-en-dur"
+    rapports = {}
+    for nom in ("juge", "enqueteur", "conformite"):
+        texte = (dossier / f"agent-{nom}.json").read_text(encoding="utf-8")
+        for valeur in VALEURS_FACTICES:
+            assert valeur not in texte, (nom, valeur)
+        rapports[nom] = AuditReport.model_validate_json(texte)
+        assert set(json.loads(texte)) == set(TEMPLATE)
+    conf = rapports["conformite"]
+    assert conf.agent == "conformite" and conf.findings == []
+    assert [m.finding_id for m in conf.mappings] == [f.id for f in rapports["juge"].findings]
+    assert f"Conformité : {len(conf.mappings)} correspondance(s)" in proc.stdout
