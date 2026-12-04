@@ -13,7 +13,7 @@ Hackathon Epitech × onepoint, 4 décembre. Notre outil reçoit **n'importe quel
 | `audit-02-api-node` | [`rapports/audit-02-api-node/RAPPORT.md`](rapports/audit-02-api-node/RAPPORT.md) | Claude haiku |
 | `audit-04-spa-react` | [`rapports/audit-04-spa-react/RAPPORT.md`](rapports/audit-04-spa-react/RAPPORT.md) | Claude haiku |
 
-Chaque dossier contient aussi `constats.json` (format machine) et `trace.jsonl` (chaque appel aux agents). Tous les emplacements cités ont été contrôlés par `verifier_rapport.py --tous`.
+Chaque dossier contient aussi **`RAPPORT.pdf`** (version mise en page, produite par `python exporter_pdf.py`), `constats.json` (format machine) et `trace.jsonl` (chaque appel aux agents). Tous les emplacements cités ont été contrôlés par `verifier_rapport.py --tous`.
 
 ## Comment ça marche
 
@@ -80,6 +80,7 @@ AUDIT_LLM=aucun python audit.py ../audit-00-echauffement   # scanners seuls, san
 
 python verifier_rapport.py ../audit-finale      # 3 constats tirés au hasard, ligne réelle affichée
 python verifier_rapport.py ../audit-finale --tous   # contrôle de tous les emplacements cités
+python exporter_pdf.py                          # RAPPORT.pdf mis en page pour chaque rapport (Chrome ou Chromium requis)
 
 python -m pytest                                # tests (sans réseau ni modèle)
 ```
@@ -122,6 +123,7 @@ Les réponses sont mises en cache dans `.cache/llm/` : relancer un audit identiq
 | `auditor/llm/` | Client LLM unique : backends, extraction et validation du JSON, relances, cache |
 | `auditor/masquage.py` | Masque les secrets avant tout envoi à un modèle et dans les rapports |
 | `verifier_rapport.py` | Contrôle des emplacements cités par un rapport |
+| `exporter_pdf.py` | Export de chaque rapport en PDF mis en page (bibliothèque standard + Chromium sans interface) |
 
 ## Ce que l'on vérifie
 

@@ -86,6 +86,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - [11h25] Client LLM `demander()` : extraction du JSON, relance sur erreur de validation, 2 nouvelles tentatives, cache, trace ; backends claude-cli, codex-cli, gemini-api, ollama, aucun (`auditeur/llm/`)
 - [11h25] Juge parallèle, enquêteur par lots de 60 000 car., vérification anti-hallucination, regroupement (`juge.py`, `enqueteur.py`, `verification.py`)
 - [11h25] Masquage des secrets en filet de sécurité, avant tout envoi au LLM et dans le rapport (`auditeur/masquage.py`)
+- [16h40] Rapports des dépôts de test audit-00 à audit-04 (Claude haiku) ; export PDF mis en page de tous les rapports (`exporter_pdf.py`, `rapports/*/RAPPORT.pdf`)
 - [16h20] Rapports finaux avec claude-cli (juges, enquêteurs dont sous-agents green front/back, rédacteur) : `audit-finale` 45 constats dont 9 critiques, `audit-05-piscine` 5 constats ; `verifier_rapport.py --tous` : 69/69 emplacements réels, 3 constats par rapport relus à la main, aucun secret en clair (`rapports/`)
 - [16h00] Nettoyage : suppression de `agents/accessibility/` et de `reports/` (non utilisés, en doublon de l'axe accessibilité) et du plan de la journée dans le README. `agents/security/` et `agents/Template.json` (P2) sont gardés
 - [15h30] Architecture agentique : enquêteur par défaut avec un modèle fort, agent rédacteur (`auditor/redacteur.py`), README « Comment ça marche » et « Les agents » ; juge corrigé pour qwen (25/27 vrais problèmes confirmés, 4/4 faux positifs rejetés)
