@@ -56,7 +56,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 
 ---
 
-## P4 · Intégration · TODO(prénom)
+## P4 · Intégration · Jérémie
 
 **En cours**
 - [11h30] Tests réels des backends (ollama, claude-cli, codex-cli) et de l'enquêteur
@@ -68,6 +68,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - [11h25] Client LLM `demander()` : extraction du JSON, relance sur erreur de validation, 2 nouvelles tentatives, cache, trace ; backends claude-cli, codex-cli, gemini-api, ollama, aucun (`auditeur/llm/`)
 - [11h25] Juge parallèle, enquêteur par lots de 60 000 car., vérification anti-hallucination, regroupement (`juge.py`, `enqueteur.py`, `verification.py`)
 - [11h25] Masquage des secrets en filet de sécurité, avant tout envoi au LLM et dans le rapport (`auditeur/masquage.py`)
+- [11h45] Décision : un candidat que le modèle n'a pas pu juger est gardé avec `jugement="outil"` (au lieu d'être exclu), et compté dans la section « Méthode »
 - [11h25] 28 tests sans réseau (`tests/test_integration.py`, `tests/fixtures/p4-mini/`)
 
 **Bloqué / besoin de quelqu'un**
@@ -91,4 +92,4 @@ Toute modification de `docs/CONTRAT.md` est proposée ici et validée par les 4 
 
 | Heure | Proposé par | Changement | Accord (P1 P2 P3 P4) |
 | --- | --- | --- | --- |
-| | | | |
+| 11h45 | P4 (Jérémie) | §1 et §4 : un candidat que le modèle n'a pas pu juger (panne, quota) est **gardé** dans le rapport avec `jugement="outil"` au lieu d'être exclu, pour ne pas perdre un vrai problème. Déjà codé dans `juge.py`. | P4 ✅ |

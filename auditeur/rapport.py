@@ -233,7 +233,7 @@ def _methode(bilan: Bilan) -> list[str]:
         f"- **Appels au modèle** : {k.get('llm_appels', 0)} "
         f"(+ {k.get('llm_cache', 0)} réponses en cache, {k.get('llm_erreurs', 0)} échecs)",
         f"- **Faux positifs écartés par le juge** : {k.get('rejets_juge', 0)}",
-        f"- **Candidats non jugés** (modèle indisponible, exclus du rapport) : {k.get('non_juges', 0)}",
+        f"- **Candidats non jugés** (modèle indisponible : gardés tels que l'outil les a signalés) : {k.get('non_juges', 0)}",
     ]
     if bilan.enqueteur:
         md.append(

@@ -252,7 +252,7 @@ def test_un_echec_du_modele_n_arrete_pas_l_audit(tmp_path, monkeypatch):
     modules = {"accessibilite": faux_axe("accessibilite", [cand()])}
     md, constats, _ = lancer(tmp_path, monkeypatch, modules, backend="ollama",
                              reponses=lambda c, m: (_ for _ in ()).throw(ErreurLLM("hors service")))
-    assert constats == [] and "non jugés" in md
+    assert [c["jugement"] for c in constats] == ["outil"] and "non jugés" in md
 
 
 def test_un_axe_qui_plante_n_arrete_pas_l_audit(tmp_path, monkeypatch):

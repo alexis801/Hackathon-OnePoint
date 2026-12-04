@@ -86,7 +86,8 @@ def juger_un(c: Candidat, inv: Inventaire, consigne_axe: str) -> Constat | None:
 def juger(
     candidats: list[Candidat], inv: Inventaire, consignes: dict[str, str], paralleles: int = 4
 ) -> list[Constat]:
-    """Juge tous les candidats non certains, en parallèle. Un candidat non jugé n'arrête jamais l'audit."""
+    """Juge tous les candidats non certains, en parallèle. Un candidat non jugé n'arrête jamais l'audit :
+    il est gardé tel que l'outil l'a signalé (jugement="outil")."""
     if not candidats:
         return []
     cfg = llm.config()
@@ -99,11 +100,11 @@ def juger(
         except llm.ErreurLLM as e:
             trace().compter("non_juges")
             trace().evenement("non_juge", regle=c.regle, fichier=c.fichier, ligne=c.ligne, erreur=str(e)[:300])
-            return None
+            return constat_depuis_candidat(c)  # gardé comme mesure d'outil : on ne perd pas un vrai problème
         except Exception as e:  # filet : un bug ne doit pas couler tout l'audit
             trace().compter("non_juges")
             trace().evenement("non_juge", regle=c.regle, fichier=c.fichier, erreur=f"{type(e).__name__}: {e}"[:300])
-            return None
+            return constat_depuis_candidat(c)
 
     total = len(candidats)
     resultats: list[Constat] = []
