@@ -69,3 +69,13 @@ class AuditReport(BaseModel):
     mappings: list[SecurityMapping] = Field(default_factory=list)
     manual_checks: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+
+
+class ReponseConformite(BaseModel):
+    """Réponse du modèle pour un finding hors table. Le finding_id est posé par le code, jamais par le modèle."""
+
+    justification: str = Field(description="Pourquoi ces références, en une phrase.")
+    owasp_top10: str | None = Field(description="Catégorie OWASP Top 10 2021, ex. \"A03:2021 Injection\", ou null.")
+    cwe: str | None = Field(description="Identifiant CWE, ex. \"CWE-89\", ou null.")
+    cheat_sheet: str | None = Field(description="Nom exact d'une fiche OWASP Cheat Sheet, ou null.")
+    mapping_confidence: Confidence

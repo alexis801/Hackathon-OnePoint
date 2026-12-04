@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "agent": "enqueteur",
+  "project": "sec-secret-en-dur",
+  "summary": "Aucun constat de l'agent enquêteur : enquêteur non demandé (--enqueteur).",
+  "findings": [],
+  "mappings": [],
+  "manual_checks": [],
+  "limitations": [
+    "enquêteur non demandé (--enqueteur)"
+  ]
+}

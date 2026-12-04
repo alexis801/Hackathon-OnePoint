@@ -1,0 +1,110 @@
+{
+  "schema_version": "1.0",
+  "agent": "conformite",
+  "project": "sec-secret-en-dur",
+  "summary": "12 correspondance(s) OWASP Top 10 2021 / CWE / Cheat Sheet pour 12 finding(s) du juge et 0 de l'enquêteur : 12 par la table, 0 par le modèle, 0 incertaine(s) (modèle : aucun).",
+  "findings": [],
+  "mappings": [
+    {
+      "finding_id": "SEC-JUGE-001",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-540",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Fichier secret (clé, .env, base) commité : données sensibles exposées dans le code source. Relève aussi de A05:2021 Security Misconfiguration.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-002",
+      "owasp_top10": "A05:2021 Security Misconfiguration",
+      "cwe": "CWE-538",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Le .gitignore n'exclut pas .env : configuration qui laisse des secrets entrer dans le dépôt.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-003",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-798",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Identifiant ou clé écrit en dur dans le code. Relève aussi de A07:2021 Identification and Authentication Failures.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-004",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-798",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Identifiant ou clé écrit en dur dans le code. Relève aussi de A07:2021 Identification and Authentication Failures.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-005",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-798",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Identifiant ou clé écrit en dur dans le code. Relève aussi de A07:2021 Identification and Authentication Failures.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-006",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-798",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Identifiant ou clé écrit en dur dans le code. Relève aussi de A07:2021 Identification and Authentication Failures.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-007",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-798",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Identifiant ou clé écrit en dur dans le code. Relève aussi de A07:2021 Identification and Authentication Failures.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-008",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-798",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Identifiant ou clé écrit en dur dans le code. Relève aussi de A07:2021 Identification and Authentication Failures.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-009",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-798",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Identifiant ou clé écrit en dur dans le code. Relève aussi de A07:2021 Identification and Authentication Failures.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-010",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-798",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Identifiant ou clé écrit en dur dans le code. Relève aussi de A07:2021 Identification and Authentication Failures.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-011",
+      "owasp_top10": "A02:2021 Cryptographic Failures",
+      "cwe": "CWE-798",
+      "cheat_sheet": "Secrets Management Cheat Sheet",
+      "justification": "Identifiant ou clé écrit en dur dans le code. Relève aussi de A07:2021 Identification and Authentication Failures.",
+      "mapping_confidence": "high"
+    },
+    {
+      "finding_id": "SEC-JUGE-012",
+      "owasp_top10": "A05:2021 Security Misconfiguration",
+      "cwe": "CWE-250",
+      "cheat_sheet": "Docker Security Cheat Sheet",
+      "justification": "Conteneur exécuté en root ou en mode privilégié : privilèges inutiles.",
+      "mapping_confidence": "high"
+    }
+  ],
+  "manual_checks": [],
+  "limitations": [
+    "analyse statique : une correspondance décrit le type de faille, pas son exploitabilité",
+    "référence incertaine laissée à null, jamais inventée ; mapping_confidence=low à vérifier"
+  ]
+}
