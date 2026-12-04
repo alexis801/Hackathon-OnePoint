@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "agent": "conformite",
   "project": "sec-secret-en-dur",
-  "summary": "12 correspondance(s) OWASP Top 10 2021 / CWE / Cheat Sheet pour 12 finding(s) du juge et 0 de l'enquêteur : 12 par la table, 0 par le modèle, 0 incertaine(s) (modèle : aucun).",
+  "summary": "12 correspondance(s) OWASP Top 10 2021 / CWE / Cheat Sheet pour 12 finding(s) du juge et 0 de l'enquêteur : 12 par la table, 0 par semgrep, 0 par le modèle, 0 incertaine(s) (modèle : aucun).",
   "findings": [],
   "mappings": [
     {

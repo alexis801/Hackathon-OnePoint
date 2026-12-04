@@ -9,6 +9,7 @@ chaque finding à l'OWASP Top 10 2021, une CWE et une fiche OWASP Cheat Sheet, s
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from auditor import enqueteur, juge, orchestrateur, verification
@@ -18,8 +19,9 @@ from auditor.llm import ErreurLLM, demander
 from auditor.masquage import masquer
 from auditor.trace import trace
 
+from . import semgrep
 from .llm import config, sans_modele
-from .referentiels import CORRESPONDANCES, cheat_sheet_valide, cwe_valide, owasp_valide
+from .referentiels import CORRESPONDANCES, MOTIF_CWE_TEXTE, cheat_sheet_valide, cwe_valide, owasp_valide
 from .schemas import (
     SEVERITES,
     AgentType,
@@ -44,6 +46,7 @@ class ResultatAgent:
     rapport: AuditReport
     constats: list[Constat] = field(default_factory=list)  # pour l'enquêteur (déjà trouvés)
     regles: dict[str, str] = field(default_factory=dict)  # finding_id -> règle sec.* (pour la conformité)
+    references: dict[str, str] = field(default_factory=dict)  # finding_id -> référence de l'outil (semgrep)
 
 
 @dataclass
@@ -74,15 +77,20 @@ def finding_depuis_constat(c: Constat, id_: str, confidence: Confidence, verific
 
 
 def findings_depuis_constats(
-    qualifies: list[ConstatQualifie], prefixe: str
+    qualifies: list[ConstatQualifie], prefixe: str, references: dict[str, str] | None = None
 ) -> tuple[list[Finding], dict[str, str]]:
-    """Numérote les constats dans l'ordre (PREFIXE-001…) et renvoie aussi finding_id -> règle."""
+    """Numérote les constats dans l'ordre (PREFIXE-001…) et renvoie aussi finding_id -> règle.
+
+    Si `references` est donné, il reçoit finding_id -> référence de l'outil pour les constats qui en ont une.
+    """
     findings: list[Finding] = []
     regles: dict[str, str] = {}
     for numero, q in enumerate(qualifies, start=1):
         id_ = f"{prefixe}-{numero:03d}"
         findings.append(finding_depuis_constat(q.constat, id_, q.confidence, q.verification))
         regles[id_] = q.constat.regle
+        if references is not None and q.constat.reference:
+            references[id_] = q.constat.reference
     return findings, regles
 
 
@@ -108,13 +116,27 @@ def build_report(
     )
 
 
-def agent_juge(inv: Inventaire, projet: str, paralleles: int = 4) -> ResultatAgent:
-    """Scanner sécurité, puis juge LLM pour chaque candidat incertain. Ne lève pas sur un échec du modèle."""
+def agent_juge(inv: Inventaire, projet: str, paralleles: int = 4, avec_semgrep: bool = True) -> ResultatAgent:
+    """Scanner sécurité (+ semgrep s'il est installé), puis juge LLM pour chaque candidat incertain.
+
+    Ne lève pas sur un échec du modèle ni de semgrep.
+    """
     module = orchestrateur.charger_axe(AXE)
     candidats, bilan = orchestrateur.scanner(AXE, module, inv)
     limitations = list(bilan.limites)
+    manual_checks = list(bilan.verifications)
     if inv.illisibles:
         limitations.append(f"{len(inv.illisibles)} fichier(s) non lu(s) (liens symboliques ou droits)")
+
+    # semgrep : candidats incertains de plus, sans doublon du scanner, tranchés par le juge comme les autres.
+    if avec_semgrep:
+        res_semgrep = semgrep.analyser(inv, candidats)
+        candidats = candidats + res_semgrep.candidats
+        limitations += res_semgrep.limites
+        if res_semgrep.verification:
+            manual_checks.append(res_semgrep.verification)
+    else:
+        limitations.append(semgrep.LIMITE_DESACTIVE)
 
     # Faits mesurables : pas besoin du juge.
     qualifies = [
@@ -133,16 +155,19 @@ def agent_juge(inv: Inventaire, projet: str, paralleles: int = 4) -> ResultatAge
             else:  # le modèle a échoué : candidat gardé tel que l'outil l'a signalé
                 qualifies.append(ConstatQualifie(c, "low", "automated"))
 
-    findings, regles = findings_depuis_constats(qualifies, "SEC-JUGE")
+    references: dict[str, str] = {}
+    findings, regles = findings_depuis_constats(qualifies, "SEC-JUGE", references)
     rapport = build_report(
         agent="juge",
         project=projet,
         findings=findings,
-        manual_checks=bilan.verifications,
+        manual_checks=manual_checks,
         limitations=limitations,
         backend=config().description,
     )
-    return ResultatAgent(rapport=rapport, constats=[q.constat for q in qualifies], regles=regles)
+    return ResultatAgent(
+        rapport=rapport, constats=[q.constat for q in qualifies], regles=regles, references=references,
+    )
 
 
 def _rapport_enqueteur_vide(projet: str, raison: str) -> ResultatAgent:
@@ -228,11 +253,14 @@ LIMITE_STATIQUE = "analyse statique : une correspondance décrit le type de fail
 LIMITE_NULL = "référence incertaine laissée à null, jamais inventée ; mapping_confidence=low à vérifier"
 JUSTIFICATION_SANS_MODELE = "Règle hors table : aucun modèle configuré (AUDIT_LLM=aucun), référence laissée à null."
 JUSTIFICATION_ECHEC = "Règle hors table : le modèle n'a pas répondu, référence laissée à null."
+PREFIXE_SEMGREP = "sec.semgrep-"
+_MOTIF_OWASP_2021 = re.compile(r"A(?:0[1-9]|10):2021[^|;]*")
 
 
 @dataclass
 class _Bilan:
     table: int = 0
+    semgrep: int = 0
     modele: int = 0
     sans_modele: int = 0
     echecs: int = 0
@@ -245,6 +273,27 @@ def correspondance_table(finding_id: str, regle: str) -> SecurityMapping | None:
     if entree is None:
         return None
     return SecurityMapping(finding_id=finding_id, mapping_confidence="high", **entree)
+
+
+def correspondance_semgrep(finding_id: str, regle: str, reference: str) -> SecurityMapping | None:
+    """La correspondance tirée des métadonnées semgrep (OWASP, CWE), validée par les listes fermées.
+
+    None si la règle n'est pas une règle semgrep ou si ni la catégorie OWASP 2021 ni la CWE n'est valide :
+    le modèle prend alors le relais. La fiche Cheat Sheet vient de la table quand la CWE y figure.
+    `high` si OWASP et CWE sont valides (métadonnées de la règle, pas une proposition du modèle), sinon `medium`.
+    """
+    if not regle.startswith(PREFIXE_SEMGREP) or not reference:
+        return None
+    owasp = next((o for o in (owasp_valide(m.strip()) for m in _MOTIF_OWASP_2021.findall(reference)) if o), None)
+    cwe = next((c for c in (cwe_valide(m) for m in MOTIF_CWE_TEXTE.findall(reference)) if c), None)
+    if owasp is None and cwe is None:
+        return None
+    fiche = next((e["cheat_sheet"] for e in CORRESPONDANCES.values() if cwe and e["cwe"] == cwe), None)
+    return SecurityMapping(
+        finding_id=finding_id, owasp_top10=owasp, cwe=cwe, cheat_sheet=fiche,
+        justification=masquer(f"Métadonnées de la règle semgrep {regle[len(PREFIXE_SEMGREP):]} : {reference}")[:400],
+        mapping_confidence="high" if owasp and cwe else "medium",
+    )
 
 
 def correspondance_nulle(finding_id: str, justification: str) -> SecurityMapping:
@@ -341,8 +390,13 @@ def agent_conformite(juge: ResultatAgent, enqueteur: ResultatAgent, projet: str)
     manual_checks: list[str] = []
     for finding, regle in paires:
         mapping = correspondance_table(finding.id, regle)
+        semgrep_ = None if mapping is not None else correspondance_semgrep(
+            finding.id, regle, juge.references.get(finding.id, "") or enqueteur.references.get(finding.id, ""))
         if mapping is not None:
             bilan.table += 1
+        elif semgrep_ is not None:
+            bilan.semgrep += 1
+            mapping = semgrep_
         elif modele_absent:
             bilan.sans_modele += 1
             mapping = correspondance_nulle(finding.id, JUSTIFICATION_SANS_MODELE)
@@ -372,7 +426,8 @@ def agent_conformite(juge: ResultatAgent, enqueteur: ResultatAgent, projet: str)
     rapport.summary = (
         f"{len(mappings)} correspondance(s) OWASP Top 10 2021 / CWE / Cheat Sheet pour "
         f"{len(juge.rapport.findings)} finding(s) du juge et {len(enqueteur.rapport.findings)} de l'enquêteur : "
-        f"{bilan.table} par la table, {bilan.modele} par le modèle, {incertaines} incertaine(s) "
+        f"{bilan.table} par la table, {bilan.semgrep} par semgrep, {bilan.modele} par le modèle, "
+        f"{incertaines} incertaine(s) "
         f"(modèle : {config().description})."
     )
     return rapport

@@ -58,6 +58,7 @@ CHEAT_SHEETS: tuple[str, ...] = (
 )
 
 MOTIF_CWE = re.compile(r"^CWE-\d+$")
+MOTIF_CWE_TEXTE = re.compile(r"\bCWE-\d+\b", re.IGNORECASE)  # pour lire une CWE dans un texte (métadonnées semgrep)
 
 # Règle sec.* -> correspondance certaine (mapping_confidence="high"). Même contenu que docs/securite-owasp.md :
 # quand la table cite deux catégories ou deux CWE, la première est retenue, l'autre est citée dans la justification.

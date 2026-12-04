@@ -1,6 +1,7 @@
 """Tests de l'agent sécurité (agents/security/) : l'agent juge, l'agent enquêteur et l'agent conformité.
 
-Aucun appel réseau ni LLM : un faux backend remplace le modèle, gitleaks et npm sont rendus absents.
+Aucun appel réseau ni LLM : un faux backend remplace le modèle, gitleaks, npm et semgrep sont rendus absents
+(semgrep est simulé, jamais lancé).
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ sys.path.insert(0, str(DOSSIER_AGENT))
 from agent import agents as agents_secu  # noqa: E402
 from agent import llm as agent_llm  # noqa: E402
 from agent import referentiels  # noqa: E402
+from agent import semgrep as agent_semgrep  # noqa: E402
 from agent.project import DepotIntrouvable, construire_inventaire  # noqa: E402
 from agent.schemas import SEVERITES, AuditReport, Finding, SecurityMapping  # noqa: E402
 
@@ -86,7 +88,7 @@ def etat_propre(monkeypatch):
     vrai_which = shutil.which
 
     def which(nom, *args, **kwargs):
-        return None if nom in ("gitleaks", "npm") else vrai_which(nom, *args, **kwargs)
+        return None if nom in ("gitleaks", "npm", "semgrep") else vrai_which(nom, *args, **kwargs)
 
     monkeypatch.setattr(securite.shutil, "which", which)
     monkeypatch.setattr(llm, "PAUSES_REESSAI", (0, 0))
@@ -720,3 +722,245 @@ def test_main_ecrit_les_trois_json_sans_secret(tmp_path):
     assert conf.agent == "conformite" and conf.findings == []
     assert [m.finding_id for m in conf.mappings] == [f.id for f in rapports["juge"].findings]
     assert f"Conformité : {len(conf.mappings)} correspondance(s)" in proc.stdout
+
+
+# --- semgrep (simulé : ni semgrep, ni réseau) ---------------------------------------------
+
+SQL = FIXTURES / "sec-sql-concat"
+LIGNE_LOIN = 10  # app.py : `db = sqlite3.connect("app.db")`, à plus de 2 lignes des candidats du scanner (14, 15…)
+SECRET_SEMGREP = "factice-semgrep-0042"
+CHECK_SQL = "python.lang.security.audit.formatted-sql-query.formatted-sql-query"
+
+
+def resultat_semgrep(chemin=SQL / "app.py", ligne=LIGNE_LOIN, check_id=CHECK_SQL, severite="WARNING",
+                     owasp=("A01:2017 - Injection", "A03:2021 - Injection"),
+                     cwe=("CWE-89: Improper Neutralization of Special Elements used in an SQL Command",)) -> dict:
+    return {
+        "check_id": check_id, "path": str(chemin),
+        "start": {"line": ligne, "col": 1}, "end": {"line": ligne, "col": 10},
+        "extra": {
+            "message": "Detected possible formatted SQL query.", "severity": severite,
+            "lines": f'password = "{SECRET_SEMGREP}"',  # jamais recopié : l'extrait vient de l'Inventaire
+            "metadata": {"owasp": list(owasp), "cwe": list(cwe)},
+        },
+    }
+
+
+class FauxSemgrep:
+    """Remplace subprocess.run dans agent.semgrep et note les appels."""
+
+    def __init__(self, sortie: str | Exception = "", code: int = 0, stderr: str = ""):
+        self.sortie, self.code, self.stderr = sortie, code, stderr
+        self.appels: list[tuple[list[str], dict]] = []
+
+    def __call__(self, cmd, **kwargs):
+        self.appels.append((cmd, kwargs))
+        if isinstance(self.sortie, Exception):
+            raise self.sortie
+        return subprocess.CompletedProcess(cmd, self.code, stdout=self.sortie, stderr=self.stderr)
+
+
+def simuler_semgrep(monkeypatch, *resultats: dict, sortie: str | Exception | None = None, code: int = 0,
+                    stderr: str = "") -> FauxSemgrep:
+    """semgrep « installé » et sa sortie JSON factice."""
+    vrai_which = shutil.which
+    monkeypatch.setattr(agent_semgrep.shutil, "which",
+                        lambda nom, *a, **k: "/usr/bin/semgrep" if nom == "semgrep" else vrai_which(nom, *a, **k))
+    if sortie is None:
+        sortie = json.dumps({"results": list(resultats), "errors": []})
+    faux = FauxSemgrep(sortie, code, stderr)
+    monkeypatch.setattr(agent_semgrep.subprocess, "run", faux)
+    return faux
+
+
+def ligne_reelle(fixture: Path, fichier: str, ligne: int) -> str:
+    return (fixture / fichier).read_text(encoding="utf-8").splitlines()[ligne - 1].strip()
+
+
+def test_semgrep_absent_aucun_candidat_et_limite():
+    inv = Inventaire.depuis(SQL)
+    assert agent_semgrep.candidats_semgrep(inv, []) == ([], ["semgrep absent, non utilisé"])
+    sans_modele()
+    rapport = juger("sec-sql-concat").rapport
+    assert "semgrep absent, non utilisé" in rapport.limitations
+    assert not any("semgrep" in m for m in rapport.manual_checks)
+    assert all(not f.title.startswith("Signalé par semgrep") for f in rapport.findings)
+
+
+@pytest.mark.parametrize("sortie,code,stderr,attendu", [
+    (subprocess.TimeoutExpired(["semgrep"], 60), 0, "", "délai de 60 s dépassé"),
+    ("", 2, "Fatal error: invalid configuration", "semgrep en erreur (code 2)"),
+    ("ceci n'est pas du JSON", 0, "", "JSON illisible"),
+    ('{"pas": "de results"}', 0, "", "JSON illisible"),
+    ("", 7, "Failed to download configuration from https://semgrep.dev/c/p/owasp-top-ten", "réseau nécessaire"),
+    (OSError("introuvable"), 0, "", "semgrep en erreur (OSError)"),
+])
+def test_semgrep_en_echec_aucune_exception_et_limite(monkeypatch, sortie, code, stderr, attendu):
+    simuler_semgrep(monkeypatch, sortie=sortie, code=code, stderr=stderr)
+    candidats, limites = agent_semgrep.candidats_semgrep(Inventaire.depuis(SQL), [])
+    assert candidats == []
+    assert any(attendu in lim for lim in limites), limites
+    sans_modele()
+    rapport = juger("sec-sql-concat").rapport  # l'agent continue comme sans semgrep
+    assert rapport.findings and any(attendu in lim for lim in rapport.limitations)
+    assert all(not f.title.startswith("Signalé par semgrep") for f in rapport.findings)
+
+
+def test_semgrep_regles_non_telechargees_dans_errors(monkeypatch):
+    sortie = json.dumps({"results": [], "errors": [{"message": "Failed to download config p/owasp-top-ten"}]})
+    simuler_semgrep(monkeypatch, sortie=sortie)
+    _, limites = agent_semgrep.candidats_semgrep(Inventaire.depuis(SQL), [])
+    assert any("réseau nécessaire" in lim for lim in limites)
+
+
+def test_commande_semgrep_lecture_seule_sans_shell(monkeypatch):
+    faux = simuler_semgrep(monkeypatch)
+    inv = Inventaire.depuis(SQL)
+    agent_semgrep.candidats_semgrep(inv, [])
+    assert len(faux.appels) == 1
+    cmd, kwargs = faux.appels[0]
+    assert cmd == ["semgrep", "scan", "--config", "p/owasp-top-ten", "--json", "--metrics=off", "--quiet",
+                   str(inv.racine)]
+    assert "--metrics=off" in cmd
+    assert kwargs["timeout"] == 60
+    assert not kwargs.get("shell", False)
+    assert kwargs["check"] is False and kwargs["capture_output"] is True
+
+
+def test_resultat_semgrep_converti_en_candidat(monkeypatch):
+    simuler_semgrep(monkeypatch, resultat_semgrep())
+    candidats, limites = agent_semgrep.candidats_semgrep(Inventaire.depuis(SQL), [])
+    assert limites == []
+    (c,) = candidats
+    assert (c.axe, c.regle, c.source, c.certain) == ("securite", "sec.semgrep-formatted-sql-query", "semgrep", False)
+    assert (c.fichier, c.ligne) == ("app.py", LIGNE_LOIN)
+    assert c.extrait == ligne_reelle(SQL, "app.py", LIGNE_LOIN)
+    assert c.severite_proposee == "majeure"
+    assert "A03:2021 - Injection" in c.reference and "CWE-89" in c.reference
+    assert SECRET_SEMGREP not in c.model_dump_json()
+
+
+@pytest.mark.parametrize("severite,attendu", [("ERROR", "majeure"), ("WARNING", "majeure"), ("INFO", "mineure")])
+def test_severite_semgrep(monkeypatch, severite, attendu):
+    simuler_semgrep(monkeypatch, resultat_semgrep(severite=severite))
+    (c,), _ = agent_semgrep.candidats_semgrep(Inventaire.depuis(SQL), [])
+    assert c.severite_proposee == attendu
+
+
+def test_extrait_semgrep_masque(monkeypatch, tmp_path):
+    depot = tmp_path / "depot"
+    depot.mkdir()
+    (depot / "config.py").write_text('import os\n\nAWS_KEY = "AKIAIOSFODNN7EXAMPLE"\n', encoding="utf-8")
+    simuler_semgrep(monkeypatch, resultat_semgrep(chemin=depot / "config.py", ligne=3))
+    (c,), _ = agent_semgrep.candidats_semgrep(Inventaire.depuis(depot), [])
+    assert "AKIAIOSFODNN7EXAMPLE" not in c.extrait and "AKIA****" in c.extrait
+
+
+def test_resultat_hors_inventaire_ou_ligne_absente_ignore(monkeypatch, tmp_path):
+    ailleurs = tmp_path / "ailleurs.py"
+    ailleurs.write_text("x = 1\n", encoding="utf-8")
+    simuler_semgrep(monkeypatch, resultat_semgrep(chemin=ailleurs, ligne=1), resultat_semgrep(ligne=999))
+    candidats, limites = agent_semgrep.candidats_semgrep(Inventaire.depuis(SQL), [])
+    assert candidats == []
+    assert any("2 résultat(s) ignoré(s)" in lim for lim in limites)
+
+
+def test_doublon_du_scanner_a_plus_ou_moins_2_lignes_ecarte(monkeypatch):
+    inv = Inventaire.depuis(SQL)
+    deja, _ = orchestrateur.scanner("securite", securite, inv)
+    assert {(c.fichier, c.ligne) for c in deja} >= {("app.py", 14), ("app.py", 22)}
+    simuler_semgrep(monkeypatch, resultat_semgrep(ligne=12), resultat_semgrep(ligne=24),
+                    resultat_semgrep(ligne=LIGNE_LOIN), resultat_semgrep(ligne=LIGNE_LOIN, check_id="autre.regle"))
+    candidats, _ = agent_semgrep.candidats_semgrep(inv, deja)
+    assert [(c.fichier, c.ligne) for c in candidats] == [("app.py", LIGNE_LOIN)]  # 12 et 24 : doublons ; 10 : une fois
+
+
+@pytest.mark.parametrize("avec_modele", [False, True])
+def test_resultat_semgrep_devient_finding_du_juge(monkeypatch, tmp_path, avec_modele):
+    simuler_semgrep(monkeypatch, resultat_semgrep(), resultat_semgrep(ligne=24))
+    if avec_modele:
+        b = brancher(lambda c, m: reponse_juge_json())
+    else:
+        sans_modele()
+    res = juger("sec-sql-concat")
+    texte = ecrire(res, tmp_path)
+    semgrep_ = [f for f in res.rapport.findings if res.regles[f.id] == "sec.semgrep-formatted-sql-query"]
+    assert len(semgrep_) == 1  # la ligne 24 double le candidat du scanner ligne 22
+    f = semgrep_[0]
+    assert (f.file, f.line, f.severity) == ("app.py", LIGNE_LOIN, "high")
+    assert f.code_evidence == ligne_reelle(SQL, "app.py", LIGNE_LOIN)
+    attendu = ("mixed", "medium") if avec_modele else ("automated", "low")
+    assert (f.verification, f.confidence) == attendu
+    if avec_modele:
+        assert any(f"ligne {LIGNE_LOIN}" in m for _, m in b.appels)
+    assert SECRET_SEMGREP not in texte
+    assert any(m.startswith("semgrep (p/owasp-top-ten") and "1 envoyé(s) au juge" in m
+               for m in res.rapport.manual_checks)
+    assert "semgrep absent, non utilisé" not in res.rapport.limitations
+    brut = json.loads(texte)
+    AuditReport.model_validate(brut)
+    assert set(brut) == set(TEMPLATE)
+    for finding_ in brut["findings"]:
+        assert set(finding_) == set(TEMPLATE["findings"][0])
+
+
+def test_sans_semgrep_desactive_meme_installe(monkeypatch):
+    faux = simuler_semgrep(monkeypatch, resultat_semgrep())
+    sans_modele()
+    inv = Inventaire.depuis(SQL)
+    rapport = agents_secu.agent_juge(inv, inv.nom, avec_semgrep=False).rapport
+    assert not faux.appels
+    assert "semgrep désactivé (--sans-semgrep)" in rapport.limitations
+    assert all(f.line != LIGNE_LOIN for f in rapport.findings)
+
+
+def test_main_option_sans_semgrep(tmp_path):
+    sortie = tmp_path / "rapports"
+    proc = _lancer("tests/fixtures/sec-sql-concat", "--sortie", str(sortie), "--sans-semgrep", tmp_path=tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    rapport = AuditReport.model_validate_json((sortie / "sec-sql-concat" / "agent-juge.json").read_text("utf-8"))
+    assert "semgrep désactivé (--sans-semgrep)" in rapport.limitations
+    proc = _lancer("tests/fixtures/sec-sql-concat", "--sortie", str(sortie), tmp_path=tmp_path)  # PATH vide
+    rapport = AuditReport.model_validate_json((sortie / "sec-sql-concat" / "agent-juge.json").read_text("utf-8"))
+    assert "semgrep absent, non utilisé" in rapport.limitations
+
+
+def test_conformite_semgrep_reprend_owasp_et_cwe_des_metadonnees(monkeypatch, tmp_path):
+    simuler_semgrep(monkeypatch, resultat_semgrep())
+    b = brancher(lambda c, m: reponse_juge_json() if c != agents_secu.CONSIGNE_CONFORMITE else AssertionError())
+    res = juger("sec-sql-concat")
+    rapport = agents_secu.agent_conformite(res, vide("enqueteur"), "sec-sql-concat")
+    assert not [c for c, _ in b.appels if c == agents_secu.CONSIGNE_CONFORMITE]  # aucun appel au modèle
+    (fid,) = [i for i, r in res.regles.items() if r.startswith("sec.semgrep-")]
+    assert set(res.regles) == {f.id for f in res.rapport.findings}
+    m = next(m for m in rapport.mappings if m.finding_id == fid)
+    assert (m.owasp_top10, m.cwe, m.cheat_sheet) == ("A03:2021 Injection", "CWE-89",
+                                                     "SQL Injection Prevention Cheat Sheet")
+    assert m.mapping_confidence == "high"
+    assert "1 par semgrep" in rapport.summary
+    assert [x.finding_id for x in rapport.mappings] == [f.id for f in res.rapport.findings]
+    chemin = tmp_path / "agent-conformite.json"
+    chemin.write_text(json.dumps(rapport.model_dump(), ensure_ascii=False), encoding="utf-8")
+    brut = json.loads(chemin.read_text(encoding="utf-8"))
+    assert set(brut) == set(TEMPLATE) and brut["findings"] == []
+    AuditReport.model_validate(brut)
+
+
+def test_conformite_semgrep_metadonnees_invalides_repli_sur_le_modele(monkeypatch):
+    simuler_semgrep(monkeypatch, resultat_semgrep(owasp=("A01:2017 - Injection",), cwe=("CWE-abc",)))
+    sans_modele()
+    res = juger("sec-sql-concat")
+    (fid,) = [i for i, r in res.regles.items() if r.startswith("sec.semgrep-")]
+    rapport = agents_secu.agent_conformite(res, vide("enqueteur"), "sec-sql-concat")
+    m = next(m for m in rapport.mappings if m.finding_id == fid)
+    assert (m.owasp_top10, m.cwe, m.mapping_confidence) == (None, None, "low")
+    assert m.justification == agents_secu.JUSTIFICATION_SANS_MODELE
+
+
+def test_correspondance_semgrep_partielle_et_validee():
+    m = agents_secu.correspondance_semgrep("SEC-JUGE-001", "sec.semgrep-x", "OWASP : A03:2021 - Injection")
+    assert (m.owasp_top10, m.cwe, m.cheat_sheet, m.mapping_confidence) == ("A03:2021 Injection", None, None, "medium")
+    m = agents_secu.correspondance_semgrep("SEC-JUGE-001", "sec.semgrep-x", "OWASP : A03:2021 - Broken Access "
+                                           "Control ; CWE-78: OS Command Injection")
+    assert (m.owasp_top10, m.cwe, m.cheat_sheet) == (None, "CWE-78", "OS Command Injection Defense Cheat Sheet")
+    assert agents_secu.correspondance_semgrep("SEC-JUGE-001", "sec.ssrf", "CWE-918") is None
