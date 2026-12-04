@@ -183,7 +183,7 @@ const charge = jwt.decode(jeton);
 **Preuve** :
 
 ```js
-const SECRET = process.env.JWT_SECRET || "reservsalles-secret";
+const SECRET = process.env.JWT_SECRET || "rese****";
 ```
 
 **Correction** : Refuser de démarrer si JWT_SECRET est absent (throw au chargement) et ne jamais fournir de secret de repli dans le code.

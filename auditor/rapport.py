@@ -305,6 +305,7 @@ def ecrire(constats: list[Constat], bilan: Bilan, dossier: Path) -> Path:
     dossier.mkdir(parents=True, exist_ok=True)
     (dossier / "RAPPORT.md").write_text(rendre(constats, bilan), encoding="utf-8")
     (dossier / "constats.json").write_text(
-        json.dumps([c.model_dump() for c in constats], ensure_ascii=False, indent=2), encoding="utf-8"
+        json.dumps([c.model_copy(update={k: masquer(getattr(c, k)) for k in ("probleme", "preuve", "correction", "titre")}
+                                 ).model_dump() for c in constats], ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return dossier / "RAPPORT.md"

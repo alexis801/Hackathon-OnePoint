@@ -184,7 +184,7 @@
       }
     ],
     "probleme": "Si JWT_SECRET n'est pas défini, le secret est une valeur publique connue. Un attaquant peut signer ses propres jetons (y compris role admin) et contourner l'authentification.",
-    "preuve": "const SECRET = process.env.JWT_SECRET || \"reservsalles-secret\";",
+    "preuve": "const SECRET = process.env.JWT_SECRET || \"rese****\";",
     "correction": "Refuser de démarrer si JWT_SECRET est absent (throw au chargement) et ne jamais fournir de secret de repli dans le code.",
     "reference": "",
     "source": "enqueteur:claude-cli:haiku",
