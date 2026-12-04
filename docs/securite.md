@@ -2,6 +2,12 @@
 
 Documentation de référence du module `auditor/axes/securite.py` (rôle P2). Historique : [`CHANGELOG.md`](../CHANGELOG.md). Correspondance règle → OWASP Top 10 → CWE : [`securite-owasp.md`](securite-owasp.md).
 
+> Les chemins suivent [`docs/CONTRAT.md`](CONTRAT.md) (`auditeur/…`), qui fait foi et que le code importe. Sur `main`, le dossier s'appelle pour l'instant `auditor/` (renommage incomplet du commit `671ce7a`, signalé à P4 dans `TACHES.md`).
+
+**Sommaire** : [1. Rôle](#1-rôle-de-laxe) · [2. Garanties](#2-garanties) · [3. Architecture](#3-architecture-du-module) · [4. Ajouter une règle](#4-ajouter-une-règle) · [5. Outils externes](#5-outils-externes-optionnels) · [6. Règles](#6-règles) · [7. Fiches](#7-fiches) · [8. Consignes LLM](#8-consignes-llm) · [9. Lancer l'axe seul](#9-lancer-laxe-seul)
+
+Fiches §7 : [fichier-sensible](#secfichier-sensible) · [env-hors-gitignore](#secenv-hors-gitignore) · [secret-en-dur](#secsecret-en-dur) · [sql-concat](#secsql-concat) · [xss](#secxss) · [exec-commande](#secexec-commande) · [chemin-entree](#secchemin-entree) · [cors-ouvert](#seccors-ouvert) · [cookie-sans-httponly](#seccookie-sans-httponly) · [docker-root](#secdocker-root) · [debug-actif](#secdebug-actif) · [hash-faible](#sechash-faible) · [dependance-vulnerable](#secdependance-vulnerable) · [dependance-abandonnee](#secdependance-abandonnee) · [version-non-figee](#secversion-non-figee)
+
 ## 1. Rôle de l'axe
 
 | Étape | Qui | Quoi |
@@ -16,7 +22,7 @@ Interface exacte : [`docs/CONTRAT.md`](CONTRAT.md) §2 (module d'axe) et §3 (`C
 ## 2. Garanties
 
 - **Déterministe, sans LLM** : parcours trié, même entrée → même sortie.
-- **Rapide** : moins de 5 s sur les dépôts du jour (testé).
+- **Rapide** : moins de 5 s sur les dépôts du jour (testé sur toutes les fixtures). Les outils externes ont un délai court (gitleaks 4 s) et `npm audit` n'est lancé que s'il reste assez de temps dans un budget de 4,5 s mesuré depuis le début de `trouver_candidats` (`BUDGET_SCAN`).
 - **Jamais d'exception** : une règle qui plante → `règle sec.xxx : erreur interne (…), ignorée` dans `limites`, ses résultats partiels sont annulés ; un fichier illisible → `<fichier> : fichier illisible, ignoré`.
 - **Aucun secret en clair** : `extrait` et `indice` passent toujours par le masquage (`abcd****`).
 - **Dépôt jamais exécuté** : lu uniquement à travers l'`Inventaire`.
@@ -42,13 +48,16 @@ Interface exacte : [`docs/CONTRAT.md`](CONTRAT.md) §2 (module d'axe) et §3 (`C
 | `_est_constante(expression, ext)` | `True` si l'expression n'est faite que de littéraux sans interpolation (`""`, `'ls'`, `["a", 1]`) ; `False` dès qu'une variable, un appel, `${}`, une f-string ou `$x` PHP y entre |
 | `_gravite_injection(fichier, lignes, i, valeur)` | `(sévérité, source, complément d'indice)` pour une injection : `critique` si une entrée utilisateur est dans la valeur ou proche, sinon `majeure`, plafonnée à `majeure` dans un fichier de test |
 | `_est_commentaire(ligne)`, `_est_dockerfile(nom)`, `_est_compose(nom)` | Helpers des règles de configuration : ligne de commentaire entière (`//`, `/*`, `*`, `#`, `;`…), `Dockerfile`/`Containerfile`/`Dockerfile.*`/`*.dockerfile`, `docker-compose*.yml`/`compose*.yaml` |
+| `_dependances(inv, res)` | Dépendances `_Dependance(manifeste, ecosysteme, nom, version, ligne, extrait)` lues dans `inv.manifestes` : `package.json` (`dependencies`, `devDependencies`, analysé avec `json`, ligne retrouvée dans le texte) et `requirements*.txt` (une ligne par paquet ; commentaires, options `-r`/`-e`/`--…` et URL ignorés) ; un `package.json` invalide est noté dans `limites`. Partagé par les trois règles de dépendances |
+| `_version_minimale(plage)` | Plus petite version d'une plage npm en tuple d'entiers : `^4.16.0` → `(4, 16, 0)`, `~`, `>=`, `=`, `v1.2.3`, `4.x` → `(4, 0, 0)`, `a \|\| b` → la plus petite, `1.2.3 - 2.0.0` → `(1, 2, 3)` ; `None` si illisible (`github:…`, `file:`, `npm:`, `<2.0.0` sans borne basse, `*`, `latest`) |
+| `_temps_restant()`, `BUDGET_SCAN` | Temps restant dans le budget de 4,5 s, mesuré depuis le début de `trouver_candidats` (`_debut_scan`), moins une marge pour les règles suivantes |
 
 ## 4. Ajouter une règle
 
 1. **Fixture piégée** `tests/fixtures/sec-<nom>/` : au moins un cas positif **et** un cas sain qui ne doit pas être signalé.
 2. **Test** dans `tests/test_securite.py` (`Inventaire(FIXTURES / "sec-<nom>")`, sans LLM ni réseau).
 3. **Règle** `_regle_<nom>(inv, res)` avec une docstring d'une à trois lignes, inscrite dans `REGLES`.
-4. **Doc** : une ligne dans le tableau §6, une fiche §7, une puce dans `CHANGELOG.md` (le test `test_regles_documentees` le vérifie).
+4. **Doc** : une ligne dans le tableau §6, une fiche §7 (et son lien dans le sommaire), une ligne dans [`securite-owasp.md`](securite-owasp.md), une puce dans `CHANGELOG.md` (le test `test_regles_documentees` vérifie la doc et le CHANGELOG).
 
 Conventions : identifiant `sec.<nom-en-kebab-case>`, stable (sert au regroupement des constats). Fichiers cités tels que dans `inv.fichiers` ou `inv.assets`, sinon l'orchestrateur ignore le candidat.
 
@@ -63,12 +72,12 @@ Pièges Git des fixtures :
 
 ## 5. Outils externes optionnels
 
-Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex et phrase dans `limites`.
+Détectés avec `shutil.which`, jamais installés, toujours lancés sans shell et avec un délai court. Absents ou en erreur → repli (regex pour gitleaks, table de versions pour `npm audit`) et phrase dans `limites`. Les tests les simulent : la fixture autouse `sans_outils_externes` les rend absents, aucun test n'accède au réseau.
 
 | Outil | Usage | Repli |
 | --- | --- | --- |
 | `gitleaks` | Secrets dans le code (`sec.secret-en-dur`) : `gitleaks detect --source <racine> --no-git --redact --no-banner --report-format json --report-path <tmp>`, sans shell, délai 4 s | Toujours les regex de la règle ; gitleaks absent, délai dépassé, code de sortie ≠ 0/1 ou rapport illisible → phrase dans `limites` (« gitleaks absent : repli sur regex… ») |
-| `npm audit` | Dépendances vulnérables, seulement avec `package-lock.json` | à venir (étape dépendances) |
+| `npm` (`npm audit`) | Dépendances vulnérables (`sec.dependance-vulnerable`), **seulement** si `npm` est installé **et** qu'un `package-lock.json` est à côté du `package.json` (dans `inv.fichiers` ou `inv.assets`, où vont les lockfiles de plus de 300 Ko). Les deux fichiers sont **copiés dans un dossier temporaire** (le `.npmrc` du dépôt audité n'est donc jamais lu), puis `npm audit --json --package-lock-only --ignore-scripts` y est lancé, sans shell. Délai : `min(3 s, temps restant)` ; sauté s'il reste moins de 1 s dans le budget de 4,5 s compté depuis le début du scan (gitleaks compris). **Jamais** `npm install` ni aucune autre commande | Table `_VERSIONS_VULNERABLES` pour ce manifeste. Phrases dans `limites` : « npm audit absent ou sans package-lock.json : repli sur une liste de versions connues », « npm audit sauté … plus assez de temps », délai dépassé, erreur (`OSError`), rapport `{"error": …}` (réseau ou registre indisponible) ou illisible |
 
 ## 6. Règles
 
@@ -85,6 +94,10 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 | `sec.cookie-sans-httponly` | `res.cookie` sans options ou sans `httpOnly: true` (options lues sur 5 lignes), `httpOnly`/`secure: false` explicites, `set_cookie` sans `httponly=True`, `SESSION_COOKIE_HTTPONLY`/`SECURE = False`, cookie de session écrit par `document.cookie` | majeure si le nom évoque une session (`session`, `sid`, `token`, `auth`, `jwt`), sinon mineure | non | OWASP A05 / A07, CWE-1004 (CWE-614 pour `secure`) | `sec-cookie-sans-httponly/` + cas dans `tmp_path` |
 | `sec.docker-root` | Étape finale d'un Dockerfile sans `USER` ou avec `USER root`/`0` ; `privileged: true` ou `user: root` dans un compose | mineure (Dockerfile, `user: root`), majeure (`privileged: true`) | non | OWASP A05, CWE-250 | `sec-docker-root/` + cas dans `tmp_path` |
 | `sec.debug-actif` | `DEBUG = True` (`settings*.py`, `config*.py`), `app.debug = True`, `app.run(debug=True)`, `FLASK_DEBUG`/`APP_DEBUG` actifs dans un Dockerfile ou un YAML, `ini_set('display_errors', 1)`, `display_errors = On` | majeure | non | OWASP A05, CWE-489 | `sec-debug-actif/` + cas dans `tmp_path` |
+| `sec.hash-faible` | MD5 ou SHA1 (`hashlib.md5`/`sha1`/`new('md5')`, `createHash('md5'\|'sha1')`, `CryptoJS.MD5`, `md5(`/`sha1(` PHP, `MessageDigest.getInstance("MD5"\|"SHA-1")`) avec un mot de passe à 3 lignes au plus ; mot de passe comparé en clair (`user.password === req.body.password`) | majeure | non | OWASP A02, CWE-328 / CWE-916 (empreinte) ; OWASP A02, CWE-256 (en clair) | `sec-hash-faible/` + cas dans `tmp_path` |
+| `sec.dependance-vulnerable` | Version minimale d'une dépendance (`package.json`, `requirements*.txt` avec `==`) sous la première version corrigée de `_VERSIONS_VULNERABLES` ; résultats de `npm audit` à la place pour un `package.json` avec `package-lock.json` | majeure (`npm audit` : `critical`/`high` → majeure, `moderate`/`low` → mineure) | non | OWASP A06 (+ CVE de la table ou GHSA de `npm audit`) | `sec-dependance-vulnerable/` + `npm` simulé |
+| `sec.dependance-abandonnee` | Paquet déprécié ou abandonné : `request`, `request-promise(-native)`, `node-uuid`, `jade`, `coffee-script`, `tslint`, `babel-eslint`, `node-sass`, `left-pad`, `pycrypto` | mineure | oui | OWASP A06 | `sec-dependance-abandonnee/` |
+| `sec.version-non-figee` | Version `*`, `latest`, `x` ou vide dans `package.json` ; ligne de `requirements*.txt` sans aucune contrainte de version | mineure | oui | OWASP A06 / A08 | `sec-version-non-figee/` |
 
 ## 7. Fiches
 
@@ -302,7 +315,7 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 - **Exemple de constat** :
 
   ````markdown
-  ### SEC-003 · Chemin de fichier construit depuis l'entrée utilisateur · critique
+  ### SEC-004 · Chemin de fichier construit depuis l'entrée utilisateur · critique
 
   **Emplacement** : `server.js:7`
 
@@ -326,7 +339,7 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 - **Exemple de constat** :
 
   ````markdown
-  ### SEC-004 · CORS ouvert à toutes les origines · majeure
+  ### SEC-005 · CORS ouvert à toutes les origines · majeure
 
   **Emplacement** : `server.js:7`
 
@@ -354,7 +367,7 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 - **Exemple de constat** :
 
   ````markdown
-  ### SEC-005 · Cookie sans HttpOnly ou sans Secure · majeure
+  ### SEC-006 · Cookie sans HttpOnly ou sans Secure · majeure
 
   **Emplacement** : `server.js:6`
 
@@ -378,7 +391,7 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 - **Exemple de constat** :
 
   ````markdown
-  ### SEC-006 · Conteneur exécuté en root · mineure
+  ### SEC-007 · Conteneur exécuté en root · mineure
 
   **Emplacement** : `api/Dockerfile.prod:6`
 
@@ -402,7 +415,7 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 - **Exemple de constat** :
 
   ````markdown
-  ### SEC-007 · Mode debug actif · majeure
+  ### SEC-008 · Mode debug actif · majeure
 
   **Emplacement** : `app.py:6`
 
@@ -415,6 +428,102 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 
   **Correction** : `app.run(debug=os.environ.get("FLASK_DEBUG") == "1")`, désactivé par défaut.
   ````
+
+### sec.hash-faible
+
+- **Fichiers examinés** : JS/TS (`.js .mjs .cjs .jsx .ts .tsx .vue .svelte`), Python, PHP, Java et Kotlin.
+- **Méthode** : préfiltre en minuscules (`md5`, `sha1`, `sha-1`, `passw`, `pwd`, `mdp`, `mot_de_passe`), lignes de commentaire sautées, un candidat par ligne. Deux cas :
+  - **empreinte faible** : `hashlib.md5(`, `hashlib.sha1(`, `hashlib.new('md5'|'sha1')` ; `createHash('md5'|'sha1')`, `CryptoJS.MD5(`/`SHA1(` ; `md5(`/`sha1(` en PHP ; `MessageDigest.getInstance("MD5"|"SHA-1"|"SHA1")`. L'appel doit être dans le code (pas dans une chaîne ni un commentaire) **et** un mot évoquant un mot de passe (`password`, `passwd`, `pwd`, `mdp`, `mot_de_passe`, `motdepasse`, insensible à la casse) doit figurer sur la ligne ou dans les **3 lignes au-dessus ou au-dessous** ;
+  - **comparaison en clair** : `==`, `===`, `!=`, `!==` dont un côté évoque un mot de passe et l'autre aussi, ou est une entrée utilisateur (`_SOURCES_UTILISATEUR`) : `user.password === req.body.password`, `row["password"] == request.form["password"]`, `$user['password'] == $_POST['password']`, `user.password == password`.
+- **Sévérité** (`certain=False`, le juge tranche) : `majeure` (échelle de `audit-securite` : mot de passe en clair ou en MD5/SHA1). Références : `OWASP A02, CWE-328 / CWE-916` pour l'empreinte faible, `OWASP A02, CWE-256` pour la comparaison en clair.
+- **Indice** : « md5 appliqué près d'un mot de passe (`password` à 3 lignes au plus) … » ou « comparaison en clair : user.password === req.body.password … ».
+- **Correction** : bcrypt (`bcrypt.hash`/`bcrypt.compare`), argon2 (`argon2-cffi`, `password_hash()` PHP) ou PBKDF2, et la fonction de vérification dédiée (`check_password_hash`, `password_verify`).
+- **Faux positifs évités** : MD5 ou SHA1 d'un fichier, d'une URL ou d'un ETag sans mot de passe à 3 lignes ; `hashlib.md5(…, usedforsecurity=False)` ; `md5_file(`, `$obj->md5(` ; SHA-256 et plus ; `bcrypt.compare`, `argon2`, `check_password_hash`, `password_verify` (pas de `==`) ; comparaison avec une constante (`password === ""`, `== null`), sur une longueur ou un type (`password.length`, `typeof password`), sur une empreinte (`hash`, `digest`, `bcrypt`, `crypt` dans l'opérande) ou entre deux saisies (`confirm`, `repeat`, `old`/`new`, `current`, `ancien`/`nouveau`).
+- **Limites** : la proximité de 3 lignes est une heuristique (MD5 d'un identifiant à côté d'un formulaire de connexion : signalé, le juge écarte ; empreinte calculée dans une fonction utilitaire loin du mot de passe : non vue) ; SHA-256 sans sel ni itérations non signalé ; non couverts : Go (`md5.Sum`), Ruby (`Digest::MD5`), C#, `crypt()` DES, mot de passe stocké en clair sans comparaison visible.
+- **Exemple de constat** :
+
+  ````markdown
+  ### SEC-009 · Mot de passe haché en MD5 ou SHA1 · majeure
+
+  **Emplacement** : `auth.js:4`
+
+  **Problème** : le mot de passe est haché en MD5, sans sel ; une fuite de la base permet de retrouver la plupart des mots de passe en quelques minutes avec des tables précalculées.
+
+  **Preuve** :
+  ```js
+  const empreinte = crypto.createHash("md5").update(req.body.password).digest("hex");
+  ```
+
+  **Correction** : `const empreinte = await bcrypt.hash(req.body.password, 12);` puis `bcrypt.compare` à la connexion.
+  ````
+
+### sec.dependance-vulnerable
+
+- **Manifestes lus** (`inv.manifestes`, via `_dependances`) : `package.json` (sections `dependencies` et `devDependencies`, analysées avec `json`) et `requirements*.txt` (lignes `paquet==x.y.z`, noms normalisés selon la PEP 503 : `PyYAML` = `pyyaml`). `ligne` = la ligne du paquet dans le manifeste.
+- **Table `_VERSIONS_VULNERABLES`** (en dur, uniquement des entrées sûres ; le numéro de CVE vient de l'avis GitHub et de la NVD) :
+
+  | Écosystème | Paquet | Vulnérable si version minimale < | CVE citée |
+  | --- | --- | --- | --- |
+  | npm | `express` | 4.17.3 | CVE-2022-24999 (`qs`, pollution de prototype) |
+  | npm | `lodash` | 4.17.21 | CVE-2021-23337 (injection de commande via `template`) |
+  | npm | `minimist` | 1.2.6 | CVE-2021-44906 (pollution de prototype) |
+  | npm | `jquery` | 3.5.0 | CVE-2020-11022 (XSS dans `htmlPrefilter`) |
+  | npm | `axios` | 0.21.1 | CVE-2020-28168 (SSRF par redirection) |
+  | npm | `moment` | 2.29.4 | CVE-2022-31129 (déni de service par expression régulière) |
+  | npm | `handlebars` | 4.7.7 | CVE-2021-23369 (exécution de code à la compilation) |
+  | PyPI | `requests` | 2.31.0 | CVE-2023-32681 (fuite de `Proxy-Authorization`) |
+  | PyPI | `pyyaml` | 5.4 | CVE-2020-14343 (exécution de code avec `full_load`) |
+
+- **Méthode (table)** : la version minimale est extraite de la plage npm (`_version_minimale` : `^4.16.0` → 4.16.0, `~1.2.5` → 1.2.5, `>=0.21.1` → 0.21.1, `=`, `4.x` → 4.0.0, `a || b` → la plus petite) et comparée en **tuple d'entiers** (4.17.10 > 4.17.3). Côté Python, seules les versions figées (`==`, `===`) sont comparées : une borne `>=` ne dit pas quelle version est installée. Une plage npm illisible (`github:…`, `file:`, `link:`, `npm:`, `<2.0.0` sans borne basse) est sautée et notée dans `limites` (« package.json : 1 version(s) illisible(s) ignorée(s) (outil-interne) ») ; `*`, `latest`, `x` et la version vide relèvent de `sec.version-non-figee`.
+- **`npm audit`** (voir §5) : pour un `package.json` avec `package-lock.json` voisin et `npm` installé, les résultats de `npm audit` **remplacent** la table pour ce manifeste. Chaque entrée de `vulnerabilities` (format 2, npm 7 et plus) devient un candidat : dépendance directe → `package.json` à la ligne du paquet ; indirecte → `package-lock.json`, `ligne=None`, « dépendance indirecte » dans l'indice. L'indice cite la plage, la gravité, le titre de l'avis et son identifiant GHSA (repris dans `reference`), donnés par l'outil.
+- **Sévérité** (`certain=False`) : `majeure` (dépendance avec vulnérabilité connue). Pour `npm audit` : `critical` et `high` → `majeure`, `moderate` et `low` → `mineure` ; jamais `critique` (l'exploitabilité dépend de l'usage du paquet, que l'outil ne voit pas).
+- **Correction** : passer à la version corrigée ou plus (`npm audit fix` sans `--force`, puis les tests), ou remplacer le paquet.
+- **Cas sains écartés** : `lodash 4.17.21`, `axios >=0.21.1`, `moment 2.29.4`, `handlebars ^4.7.7`, `express 4.18.2` ; paquet au nom proche (`pyyaml-include` n'est pas `pyyaml`) ; `flask>=2.0` (non figé, non comparé) ; paquet absent de la table.
+- **Limites** : **table courte et datée** (9 paquets, une seule borne par paquet : une branche corrigée en parallèle, comme `node-fetch` 2.x/3.x, n'y entre pas) ; la version minimale d'une plage `^` n'est pas forcément celle installée (le lockfile peut avoir mieux : signalé quand même, le juge tranche) ; une préversion (`3.0.0-beta.2`) est comparée comme la version finale ; `npm audit` dépend du **réseau** et du registre (hors ligne : repli sur la table) ; pas de `pip-audit`, ni de lecture de `pyproject.toml`, `Pipfile`, `composer.json`, `Gemfile`, `go.mod`, `pom.xml` ou `yarn.lock`/`pnpm-lock.yaml`.
+- **Exemple de constat** :
+
+  ````markdown
+  ### SEC-010 · Dépendance avec une vulnérabilité connue · majeure
+
+  **Emplacement** : `package.json:5`
+
+  **Problème** : la plage `^4.16.0` autorise express 4.16.0, antérieure à 4.17.3 (CVE-2022-24999, pollution de prototype dans `qs`) ; une requête forgée peut bloquer le processus Node.
+
+  **Preuve** :
+  ```json
+  "express": "^4.16.0",
+  ```
+
+  **Correction** : `"express": "^4.21.2"` (ou la dernière 4.x), puis `npm install` et les tests, en local.
+  ````
+
+### sec.dependance-abandonnee
+
+- **Méthode** : chaque dépendance de `_dependances` est cherchée dans `_PAQUETS_ABANDONNES` (nom exact, sans préfixe ni suffixe) :
+
+  | Écosystème | Paquet | Remplaçant proposé |
+  | --- | --- | --- |
+  | npm | `request`, `request-promise`, `request-promise-native` | `fetch` natif (Node 18+), `undici`, `axios` ou `got` |
+  | npm | `node-uuid` | `uuid` (ou `crypto.randomUUID()`) |
+  | npm | `jade` | `pug` (nouveau nom de jade) |
+  | npm | `coffee-script` | `coffeescript` |
+  | npm | `tslint` | `typescript-eslint` |
+  | npm | `babel-eslint` | `@babel/eslint-parser` |
+  | npm | `node-sass` | `sass` (Dart Sass) |
+  | npm | `left-pad` | `String.prototype.padStart()` |
+  | PyPI | `pycrypto` | `pycryptodome` ou `cryptography` |
+
+- **Sévérité** : `mineure` (dépendance dépréciée sans faille connue : elle ne recevra plus de correctif) ; `certain=True` : le fait est mesurable, le candidat devient un constat `jugement="outil"` sans passer par le juge.
+- **Cas sains écartés** : `uuid`, `request-ip` (nom proche, mais pas `request`), `eslint`, `pycryptodome`.
+- **Limites** : liste courte, tenue à la main (seulement des paquets dont la dépréciation est certaine) ; seules les dépendances directes des manifestes sont vues (un `request` tiré par une autre dépendance n'est pas signalé).
+
+### sec.version-non-figee
+
+- **Méthode** : dans un `package.json`, version `*`, `latest`, `x` (ou `X`) ou vide ; dans un `requirements*.txt`, ligne de paquet **sans aucune contrainte** (`flask`, `celery[redis] ; python_version >= "3.8"`). Identifiant séparé de `sec.dependance-abandonnee` pour que le regroupement par règle ne mélange pas deux corrections différentes.
+- **Sévérité** : `mineure`, `certain=True` (fait mesurable). Référence `OWASP A06 / A08` (composants vulnérables, intégrité de la chaîne d'approvisionnement : une version publiée par un compte compromis serait installée sans contrôle).
+- **Correction** : fixer une plage (`"^x.y.z"`) et commiter le `package-lock.json` ; `paquet==x.y.z` ou `pip-compile`/`pip freeze` côté Python.
+- **Cas sains écartés** : `1.2.3`, `^2.0.0`, `1.x` (majeure figée) ; `django==4.2.7`, `gunicorn>=21.2` ; lignes `-r base.txt`, `--extra-index-url …`, commentaires ; `paquet @ https://…` (figé par l'URL) ; le champ `version` du projet lui-même.
+- **Limites** : un `package-lock.json` commité fige déjà les versions installées par `npm ci` : signalé quand même (la plage reste ouverte pour `npm install`) ; `>=` sans borne haute n'est pas signalé ; `pyproject.toml`, `Pipfile` et `setup.py` ne sont pas lus.
 
 ## 8. Consignes LLM
 
@@ -430,7 +539,7 @@ Deux constantes de `auditor/axes/securite.py`, lues par l'orchestrateur. Chacune
 `CONSIGNE_JUGE` :
 
 - **Sévérité par exemples concrets** : critique = secret réel exposé, injection SQL ou de commande atteignable depuis une entrée utilisateur, exécution de code à distance ; majeure = XSS, dépendance vulnérable, CORS ouvert avec credentials, debug actif, mot de passe en clair ou en MD5/SHA1, chemin construit depuis l'entrée ; mineure = dépendance dépréciée sans faille connue, version non figée, en-tête ou cookie mal configuré sans donnée sensible.
-- **Faux positifs par famille**, pour couvrir les règles actuelles et celles des étapes suivantes : secret (valeur d'exemple, `process.env`/`os.environ`, fichier de test) ; SQL (requête paramétrée `?`/`%s` avec valeurs en argument séparé, valeur constante) ; XSS ou commande (chaîne littérale constante, valeur échappée ou assainie, `RegExp.exec`) ; dépendance (version déjà corrigée) ; configuration seulement en développement ou en test → `mineure` ou faux positif.
+- **Faux positifs par famille**, communs à toutes les règles `sec.*` : secret (valeur d'exemple, `process.env`/`os.environ`, fichier de test) ; SQL (requête paramétrée `?`/`%s` avec valeurs en argument séparé, valeur constante) ; XSS ou commande (chaîne littérale constante, valeur échappée ou assainie, `RegExp.exec`) ; dépendance (version déjà corrigée) ; configuration seulement en développement ou en test → `mineure` ou faux positif.
 - `probleme` nomme la source de la donnée et l'usage dangereux (le modèle l'écrit avant de décider).
 - Un secret reste masqué (`abcd****`) : jamais reconstitué.
 
@@ -456,7 +565,7 @@ Autre faille : `sec.<nom-en-kebab-case>`. Sévérité : critique = injection ou 
 - **Pas de répétition** des préambules : chaque ligne répétée coûte de l'attention à un petit modèle sans rien lui apprendre.
 - **Mêmes mots que les champs JSON** (`vrai_probleme`, `severite`, `probleme`, `regle`) pour que le modèle relie la consigne au schéma.
 - **Sévérité par exemples concrets** plutôt que par définitions abstraites : un 4B classe mieux par ressemblance.
-- **Faux positifs groupés par famille** (secret, SQL, XSS/commande, dépendance, configuration) : une consigne unique sert toutes les règles `sec.*`, y compris celles des étapes à venir.
+- **Faux positifs groupés par famille** (secret, SQL, XSS/commande, dépendance, configuration) : une consigne unique sert les quinze règles `sec.*` du §6.
 - **Négations explicites** seulement (« sans authentification », « ne reconstitue jamais ») ; aucune double négation.
 - Aucun motif de secret dans les consignes : `auditor.masquage.masquer` les laisse inchangées.
 
@@ -471,6 +580,7 @@ AUDIT_LLM=ollama python audit.py tests/fixtures/sec-sql-concat --axes securite  
 AUDIT_LLM=ollama python audit.py tests/fixtures/sec-xss --axes securite                     # XSS : littéraux et include rejetés ?
 AUDIT_LLM=ollama python audit.py tests/fixtures/sec-exec-commande --axes securite           # commandes
 AUDIT_LLM=ollama python audit.py tests/fixtures/sec-secret-en-dur --axes securite            # faux positifs de secrets
+AUDIT_LLM=ollama python audit.py tests/fixtures/sec-hash-faible --axes securite              # MD5 près d'un mot de passe
 AUDIT_LLM=claude-cli python audit.py tests/fixtures/sec-sql-concat --axes securite --enqueteur
 ```
 
