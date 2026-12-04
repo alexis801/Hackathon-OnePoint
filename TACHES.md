@@ -33,6 +33,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - [11h50] Socle du module : registre `REGLES` isolé par try/except, `_candidat` qui masque toujours `extrait` et `indice`, `masquer_secret`, helpers de parcours (`auditeur/axes/securite.py`)
 - [11h50] Règles `sec.fichier-sensible` et `sec.env-hors-gitignore`, fixtures `sec-fichier-sensible/` et `sec-env-hors-gitignore/`, 42 tests (`tests/test_securite.py`)
 - [11h50] Documentation : `CHANGELOG.md` (sous-section P2) et `docs/securite.md` ; un test vérifie que chaque règle `sec.*` y figure
+- [12h07] Règle `sec.secret-en-dur` (jetons AWS/Stripe/GitHub/Slack/Google, clés privées, affectations password/secret/token/api_key, URL avec mot de passe ; gitleaks en plus s'il est installé, repli regex sinon), fixture `sec-secret-en-dur/`, 38 tests de plus (80 dans `tests/test_securite.py`), doc et CHANGELOG
 
 **Bloqué / besoin de quelqu'un**
 - P4 : ajouter dans `README.md` un lien vers `docs/securite.md` et `CHANGELOG.md`
