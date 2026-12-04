@@ -34,3 +34,23 @@ def test_tirage_masque_les_secrets(tmp_path, capsys):
     ecrire(tmp_path, [constat("SEC-001", "src/server.js", 3, 'const API_KEY = "hk_l****";')])
     assert verifier_rapport.main([str(MINI), "--rapport", str(tmp_path), "-n", "1"]) == 0
     assert "0123456789abcdef" not in capsys.readouterr().out
+
+
+def test_chemin_hors_du_depot_refuse(tmp_path, capsys):
+    ecrire(tmp_path, [constat("SEC-001", "../../../etc/hosts", None, ""), constat("SEC-002", "/etc/hosts", None, "")])
+    assert verifier_rapport.main([str(MINI), "--rapport", str(tmp_path), "--tous"]) == 1
+
+
+def test_preuve_vide_ou_differente_signalee(tmp_path, capsys):
+    ecrire(tmp_path, [constat("SEC-001", "src/server.js", 6, ""), constat("SEC-002", "src/server.js", 6, "eval(x)")])
+    verifier_rapport.main([str(MINI), "--rapport", str(tmp_path), "--tous"])
+    sortie = capsys.readouterr().out
+    assert sum(1 for l in sortie.splitlines() if l.startswith("⚠️")) == 2
+
+
+def test_texte_libre_masque(tmp_path, capsys):
+    c = constat("SEC-001", "src/server.js", 3, 'const API_KEY = "hk_l****";')
+    c["probleme"] = 'La clé "hk_live_0123456789abcdef" est exposée.'
+    ecrire(tmp_path, [c])
+    verifier_rapport.main([str(MINI), "--rapport", str(tmp_path), "-n", "1"])
+    assert "0123456789abcdef" not in capsys.readouterr().out

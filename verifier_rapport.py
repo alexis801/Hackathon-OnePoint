@@ -28,15 +28,42 @@ from auditeur.verification import normaliser  # noqa: E402
 OK, KO, ATTENTION = "✅", "❌", "⚠️ "
 
 
+def _chemin_valide(fichier: str, inv: Inventaire) -> bool:
+    """Chemin relatif qui reste dans le dépôt audité (pas de chemin absolu ni de "..")."""
+    if not fichier or Path(fichier).is_absolute() or ".." in Path(fichier).parts:
+        return False
+    chemin = inv._chemin_sur(fichier)
+    return chemin is not None and chemin.exists()
+
+
+def _extrait_pour(lieu: str, preuve: str, nb_emplacements: int) -> str | None:
+    """L'extrait de la preuve qui concerne cet emplacement, ou None s'il n'y en a pas."""
+    lignes = [l for l in preuve.splitlines() if l.strip()]
+    for l in lignes:
+        if l.startswith(f"{lieu} : "):
+            return l.split(" : ", 1)[1]
+    if nb_emplacements == 1 and lignes:
+        return lignes[0]
+    return None
+
+
+def _correspond(extrait: str, reelle: str) -> bool:
+    """Mêmes garde-fous que verification.localiser() : pas de correspondance sur un texte trivial."""
+    ext, vraie = normaliser(extrait), normaliser(reelle)
+    if len(ext) < 4 or not vraie:
+        return False
+    return ext in vraie or (len(vraie) >= 8 and vraie in ext)
+
+
 def controler(constat: dict, inv: Inventaire) -> list[tuple[str, str, dict]]:
     """Un (statut, message, emplacement) par emplacement du constat."""
     resultats = []
-    premiere_preuve = next((l for l in constat.get("preuve", "").splitlines() if l.strip()), "")
+    preuve = constat.get("preuve", "") or ""
+    nb = len(constat["emplacements"])
     for e in constat["emplacements"]:
         fichier, ligne = e["fichier"], e.get("ligne")
-        existe = fichier in inv.fichiers or fichier in inv.assets or (inv.racine / fichier).exists()
-        if not existe:
-            resultats.append((KO, "fichier introuvable", e))
+        if not (fichier in inv.fichiers or fichier in inv.assets or _chemin_valide(fichier, inv)):
+            resultats.append((KO, "fichier introuvable (ou hors du dépôt)", e))
             continue
         if ligne is None:
             resultats.append((OK, "fichier entier", e))
@@ -45,29 +72,30 @@ def controler(constat: dict, inv: Inventaire) -> list[tuple[str, str, dict]]:
         if not 1 <= ligne <= len(lignes):
             resultats.append((KO, f"ligne {ligne} hors du fichier ({len(lignes)} lignes)", e))
             continue
-        # La preuve d'un constat regroupé est "fichier:ligne : extrait" : on garde l'extrait.
-        extrait = premiere_preuve.split(" : ", 1)[1] if premiere_preuve.startswith(f"{fichier}:") else premiere_preuve
-        reelle = normaliser(masquer(lignes[ligne - 1]))
-        if extrait and len(constat["emplacements"]) == 1 and normaliser(extrait) not in reelle \
-                and reelle not in normaliser(extrait):
-            resultats.append((ATTENTION, "la preuve ne correspond pas exactement à la ligne (à relire)", e))
+        lieu = f"{fichier}:{ligne}"
+        extrait = _extrait_pour(lieu, preuve, nb)
+        if extrait is None:
+            resultats.append((ATTENTION, "ligne présente, mais aucune preuve propre à cet emplacement (à relire)", e))
+        elif _correspond(extrait, masquer(lignes[ligne - 1])):
+            resultats.append((OK, "ligne présente, preuve conforme", e))
         else:
-            resultats.append((OK, "ligne présente", e))
+            resultats.append((ATTENTION, "la preuve ne correspond pas à la ligne : mesure ou extrait à relire", e))
     return resultats
 
 
 def afficher(constat: dict, inv: Inventaire) -> None:
     print("=" * 78)
-    print(f"{constat['id']} · {constat['titre']} · {constat['severite']}  [{constat['jugement']}, {constat['source']}]")
-    print(f"Problème   : {constat['probleme']}")
-    print(f"Correction : {constat['correction']}")
+    print(f"{constat['id']} · {masquer(constat['titre'])} · {constat['severite']}  "
+          f"[{constat['jugement']}, {constat['source']}]")
+    print(f"Problème   : {masquer(constat['probleme'])}")
+    print(f"Correction : {masquer(constat['correction'])}")
     print("Preuve du rapport :")
     for l in masquer(constat["preuve"]).splitlines()[:6]:
         print(f"    {l}")
     for statut, message, e in controler(constat, inv)[:3]:
         lieu = f"{e['fichier']}:{e['ligne']}" if e.get("ligne") else e["fichier"]
         print(f"\n{statut} {lieu} : {message}")
-        if e.get("ligne") and statut != KO:
+        if e.get("ligne") and statut != KO and e["fichier"] in inv.fichiers:
             print(masquer(inv.contexte(e["fichier"], e["ligne"], rayon=2)))
     if len(constat["emplacements"]) > 3:
         print(f"\n… + {len(constat['emplacements']) - 3} autres emplacements")

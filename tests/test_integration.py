@@ -105,6 +105,7 @@ def test_inventaire_lecture_sure():
     ("DB_PASSWORD=factice-pour-les-tests-42", "factice-pour"),
     ("postgres://admin:motdepasse@db:5432/app", "motdepasse"),
     ('stripe("sk_live_51Habcdefghijklmnop")', "51Habcdefgh"),
+    ('La clé "hk_live_0123456789abcdef" est exposée.', "0123456789abcdef"),
 ])
 def test_masquage(brut, interdit):
     assert interdit not in masquer(brut)
