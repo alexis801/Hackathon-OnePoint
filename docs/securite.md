@@ -59,7 +59,7 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 
 | Outil | Usage | Repli |
 | --- | --- | --- |
-| `gitleaks` | Secrets dans le code | à venir (étape `sec.secret-en-dur`) |
+| `gitleaks` | Secrets dans le code (`sec.secret-en-dur`) : `gitleaks detect --source <racine> --no-git --redact --no-banner --report-format json --report-path <tmp>`, sans shell, délai 4 s | Toujours les regex de la règle ; gitleaks absent, délai dépassé, code de sortie ≠ 0/1 ou rapport illisible → phrase dans `limites` (« gitleaks absent : repli sur regex… ») |
 | `npm audit` | Dépendances vulnérables, seulement avec `package-lock.json` | à venir (étape dépendances) |
 
 ## 6. Règles
@@ -68,6 +68,7 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 | --- | --- | --- | --- | --- | --- |
 | `sec.fichier-sensible` | `.env*` (hors modèles), `*.pem`, `*.key`, `id_rsa`, `*.p12`, `*.db`, `*.sqlite` commités | critique (secrets), majeure (bases) | oui | OWASP A02 / A05 | `sec-fichier-sensible/` |
 | `sec.env-hors-gitignore` | Projet qui utilise `.env` sans motif qui l'ignore dans le `.gitignore` racine | majeure si un vrai `.env` est commité, sinon mineure | oui | OWASP A05 | `sec-env-hors-gitignore/` |
+| `sec.secret-en-dur` | Secret écrit dans le code ou la configuration : jeton reconnaissable, clé privée, affectation littérale à `password`/`secret`/`token`/`api_key`, URL avec mot de passe | critique (majeure dans un fichier de test) | jetons et clés privées : oui ; affectations, URL, gitleaks : non | OWASP A02 / A07, CWE-798 | `sec-secret-en-dur/` + jetons générés dans `tmp_path` |
 
 ## 7. Fiches
 
@@ -87,6 +88,38 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 - **Sévérité** : `majeure` si un vrai `.env` est commité (le secret est déjà exposé, cf. `sec.fichier-sensible`), sinon `mineure` (risque futur).
 - **Cas sains écartés** : `.gitignore` qui couvre `.env` ; projet sans `.env` ni `dotenv`.
 - **Limites** : `.gitignore` racine seulement (pas ceux des sous-dossiers, ni `.git/info/exclude`) ; seul le nom `.env` est testé, pas `.env.local`.
+
+### sec.secret-en-dur
+
+- **Fichiers examinés** : `inv.fichiers` dont l'extension est du code ou des gabarits (`EXTENSIONS_CODE`) ou de la configuration (`.json .yml .yaml .toml .ini .cfg .conf .properties .xml .sh .tf .sql`…), plus `Dockerfile*`, `Makefile`, `.npmrc`, `.pypirc`. **Exclus** : `.env*` (`sec.fichier-sensible`), documentation (`.md`, `.txt`), lockfiles, dossiers de traduction (`locales/`, `i18n/`, `lang/`…).
+- **Motifs** (par ordre de priorité, un seul candidat par `(fichier, ligne)`, toutes les valeurs de la ligne masquées) :
+
+  | Famille | Motif | `certain` |
+  | --- | --- | --- |
+  | Clé d'accès AWS | `AKIA` ou `ASIA` + 16 `[0-9A-Z]` | oui |
+  | Stripe live | `sk_live_…`, `rk_live_…` | oui |
+  | GitHub | `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 car., `github_pat_…` | oui |
+  | Slack | `xoxb-`, `xoxp-`, `xoxa-`, `xoxr-`, `xoxs-` | oui |
+  | Google | `AIza` + 35 car. | oui |
+  | Clé privée | en-tête `-----BEGIN … PRIVATE KEY-----` (le corps qui suit sur la ligne est masqué) | oui |
+  | URL avec mot de passe | `schéma://utilisateur:mdp@hôte` | non |
+  | Affectation littérale | nom contenant `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`/`apikey`, `private_key`, `access_key`, `client_secret`, suivi de `=`, `:`, `=>`, `:=`, `==` et d'une valeur **entre guillemets** (préfixes `b''`/`r''` et annotations `: str` acceptés) ; `define('DB_PASSWORD', '…')` en PHP | non |
+  | Affectation sans guillemets | même nom, `=` ou `:`, valeur brute : **seulement** dans `.yml .yaml .ini .cfg .conf .properties`, `Dockerfile`, `.npmrc`, `.pypirc` (`POSTGRES_PASSWORD=…`, `ENV API_TOKEN=…`) | non |
+
+- **Sévérité** : `critique` (secret réel exposé à quiconque lit le dépôt). `majeure` dans un fichier de test du dépôt audité (`test/`, `tests/`, `__tests__/`, `spec/`, `fixtures/`, `e2e/`, `*.spec.*`, `*.test.*`, `test_*.py`, `*_test.go`) : souvent une valeur de test, mais à vérifier. Code envoyé au navigateur (`public/`, `static/`, `assets/`, `client/`, `front/`, `.html`, `.vue`, `.svelte`, `.jsx`, `.tsx`) : reste `critique`, l'indice le dit et la correction propose de passer par le backend.
+- **Extrait** : la ligne, chaque valeur détectée remplacée par `abcd****` (`masquer_secret`) **avant** le filet `auditeur.masquage.masquer`. Le filet peut masquer davantage (ex. toute la valeur de `DATABASE_URL = "post****"`).
+- **Indice** : type de secret (« clé d'accès AWS », « affectation d'une valeur littérale à `api_key` », « URL avec mot de passe », « gitleaks : <description> »).
+- **Correction** : révoquer et régénérer le secret, le lire depuis une variable d'environnement ou un gestionnaire de secrets, purger l'historique Git (`git filter-repo`).
+- **Cas sains écartés** :
+  - valeurs d'exemple : `changeme`, `password`, `test`, `dummy`, `example`/`exemple`, `your-…`/`votre-…`, `xxx…`, `<…>`, `***`, `...`, valeur vide ou de moins de 6 caractères, un seul caractère répété ;
+  - **`AKIAIOSFODNN7EXAMPLE`** (exemple officiel de la documentation AWS) : tout jeton contenant `EXAMPLE` ou `xxxx` est traité comme un exemple. Le motif AWS est testé avec une clé générée dans `tmp_path` ;
+  - lecture depuis l'environnement : `process.env.X`, `os.environ[...]`, `os.getenv(...)`, `${VAR}`, `{{ var }}`, `%(var)s`, `$VAR` ;
+  - champs de formulaire et libellés : `type="password"`, `name="password"`, valeur contenant une espace (« Mot de passe »), clé i18n (`auth.password`), nom de variable (`DB_PASSWORD`) ;
+  - nom qui désigne une métadonnée : un mot parmi `label`, `placeholder`, `url`, `name`, `type`, `length`, `min`, `max`, `field`, `policy`, `timeout`… (`passwordMinLength`, `token_url`, `secret_name`) ;
+  - valeurs déjà masquées (`abcd****`), couleurs (`#dddddd`), expressions régulières (valeur contenant `\`).
+- **gitleaks** (s'il est installé) : ses résultats **s'ajoutent** aux regex (lignes non déjà signalées), `certain=False`, extrait = champ `Match` rédigé par `--redact` (et la valeur `Secret` remasquée si une version l'ignorait). Seuls les fichiers examinés par la règle sont gardés (pas de `.env`, ni de chemin hors du dépôt). Les regex tournent toujours : un `.gitleaks.toml` piégé dans le dépôt audité ne peut pas masquer un secret.
+- **Performance** : préfiltre sur le texte entier en minuscules (`pass`, `secret`, `token`, `key`, `://`…), motifs complets seulement sur les lignes suspectes (~0,9 s pour 9 Mo de Python).
+- **Limites** : pas l'historique Git (secret supprimé mais encore dans un ancien commit, sauf gitleaks en mode git, non utilisé) ; pas de détection par entropie (chaîne aléatoire sans nom évocateur) ; affectations sans guillemets ignorées dans le code ; valeur sur plusieurs lignes non vue ; `test`, `fake` ou `factice` **à l'intérieur** d'une valeur ne la rendent pas factice (le juge tranche).
 
 ## 8. Consignes LLM
 
