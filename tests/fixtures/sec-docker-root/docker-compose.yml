@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .
+    privileged: true
+  db:
+    image: postgres:16
+    user: root
+  cache:
+    image: redis:7
+    user: "1000:1000"

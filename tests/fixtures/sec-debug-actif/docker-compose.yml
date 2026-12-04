@@ -1,0 +1,6 @@
+services:
+  web:
+    build: .
+    environment:
+      - APP_DEBUG=true
+      - FLASK_DEBUG=0

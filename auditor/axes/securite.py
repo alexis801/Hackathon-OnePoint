@@ -1429,6 +1429,445 @@ def _regle_exec_commande(inv: Inventaire, res: ResultatScan) -> None:
     )
 
 
+# --- Helpers partagés par les règles de configuration --------------------------------------------
+
+
+def _est_commentaire(ligne: str) -> bool:
+    """Ligne de commentaire entière (JS, Python, shell, YAML, nginx, ini)."""
+    return ligne.lstrip().startswith(_DEBUTS_COMMENTAIRE + ("#", ";"))
+
+
+def _est_dockerfile(nom: str) -> bool:
+    bas = nom.lower()
+    return bas in ("dockerfile", "containerfile") or bas.startswith("dockerfile.") or bas.endswith(".dockerfile")
+
+
+def _est_compose(nom: str) -> bool:
+    return re.fullmatch(r"(?:docker-)?compose[\w.\-]*\.ya?ml", nom.lower()) is not None
+
+
+# --- sec.chemin-entree ---------------------------------------------------------------------------
+
+_EXT_CHEMIN = _EXT_JS | {".py", ".php"}
+_INDICES_CHEMIN = re.compile(r"readfile|createreadstream|sendfile|download|open|send_file|include|require|file_get_contents")
+_PUITS_CHEMIN = {
+    ".js": re.compile(r"\b(?P<f>readFileSync|readFile|createReadStream)\s*\(|\.(?P<g>sendFile|download)\s*\("),
+    ".py": re.compile(r"(?<![\w.])(?P<f>open)\s*\(|\b(?P<g>send_file)\s*\("),
+    ".php": re.compile(r"\b(?P<f>(?:include|require)(?:_once)?)\b\s*\(?|\b(?P<g>file_get_contents|fopen|readfile)\s*\("),
+}
+# Le chemin est réduit à un nom de fichier ou confiné à un dossier : pas un parcours de chemin.
+_ASSAINI_CHEMIN = re.compile(r"\bbasename\s*\(|\bsecure_filename\s*\(")
+_RACINE_SENDFILE = re.compile(r"\broot\s*:")
+_IDENTIFIANT = re.compile(r"(?<![\w$.])[A-Za-z$][\w$]*")
+
+
+def _source_par_variable(lignes: list[str], i: int, chemin: str, ext: str) -> tuple[str, str] | None:
+    """(variable, source) si une variable du chemin est affectée depuis une entrée utilisateur dans les
+    10 lignes précédentes (`const nom = req.params.nom`, `$f = $_POST['f']`), sans basename ni secure_filename."""
+    code = _code_seul(chemin, ext)
+    noms = {n for n in _IDENTIFIANT.findall(code) if n not in ("path", "os", "join", "resolve", "normalize")}
+    if not noms:
+        return None
+    for j in range(i - 1, max(i - 10, 0) - 1, -1):
+        m = _SOURCES_UTILISATEUR.search(lignes[j])
+        if not m or _ASSAINI_CHEMIN.search(lignes[j]):
+            continue
+        avant = lignes[j][:m.start()]
+        if "=" not in avant:
+            continue
+        for nom in sorted(noms):
+            if re.search(r"(?<![\w$])" + re.escape(nom) + r"(?![\w$])", avant):
+                return nom, m.group(0)
+    return None
+
+
+def _regle_chemin_entree(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.chemin-entree : fichier lu ou envoyé avec un chemin venu de l'entrée utilisateur (parcours de chemin)."""
+    fichiers = [f for f in _fichiers_code(inv) if PurePosixPath(f).suffix.lower() in _EXT_CHEMIN]
+    for fichier in fichiers:
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        suspectes = _lignes_suspectes(texte, _INDICES_CHEMIN)
+        if not suspectes:
+            continue
+        ext = PurePosixPath(fichier).suffix.lower()
+        langage = ext if ext in (".py", ".php") else ".js"
+        lignes = texte.splitlines()
+        for i in suspectes:
+            if i >= len(lignes) or _est_commentaire(lignes[i]):
+                continue
+            m = _PUITS_CHEMIN[langage].search(_code_seul(lignes[i], langage))
+            if not m:
+                continue
+            puits = m.group("f") or m.group("g")
+            if langage == ".php" and puits.startswith(("include", "require")) and not m.group(0).rstrip().endswith("("):
+                arguments = lignes[i][m.end():].split(";", 1)[0]
+            else:
+                arguments, _ = _arguments(lignes, i, m.end(), langage)
+            chemin = _premier_argument(arguments, langage).strip()
+            if not chemin or _est_constante(chemin, langage) or _ASSAINI_CHEMIN.search(chemin):
+                continue
+            if puits == "sendFile" and _RACINE_SENDFILE.search(arguments):
+                continue  # res.sendFile(nom, { root }) refuse de sortir du dossier racine
+            directe = _SOURCES_UTILISATEUR.search(chemin)
+            if directe:
+                source, tel_quel = directe.group(0), directe.group(0) == chemin
+            else:
+                trouve = _source_par_variable(lignes, i, chemin, langage)
+                if not trouve:
+                    continue
+                variable, source = trouve
+                tel_quel = chemin == variable
+            inclusion = langage == ".php" and puits.startswith(("include", "require"))
+            severite = "critique" if tel_quel or inclusion else "majeure"
+            indice = f"{puits} avec un chemin venu de l'entrée utilisateur ({_abreger(chemin)}) ; source : {source}"
+            if tel_quel:
+                indice += " ; chemin passé tel quel : un chemin absolu (/etc/passwd) suffit"
+            elif inclusion:
+                indice += " ; inclusion PHP : lecture ou exécution d'un fichier choisi par l'attaquant"
+            if severite == "critique" and _est_fichier_test(fichier):
+                severite = "majeure"
+                indice += " ; fichier de test du dépôt : sévérité plafonnée à majeure"
+            res.candidats.append(_candidat(
+                "sec.chemin-entree", "Chemin de fichier construit depuis l'entrée utilisateur", fichier, i + 1,
+                _extrait(lignes[i]), indice, severite,
+                "Ne garder que le nom du fichier (path.basename, secure_filename), vérifier que le chemin résolu reste "
+                "dans le dossier autorisé (path.resolve puis startsWith), ou utiliser res.sendFile(nom, { root }) / "
+                "send_from_directory ; pour include PHP, une liste blanche de pages.",
+                "OWASP A01, CWE-22",
+            ))
+    res.verifications.append(
+        "chemin de fichier construit depuis l'entrée utilisateur (readFile, createReadStream, sendFile, download, "
+        f"open, send_file, include/require PHP) : {len(fichiers)} fichiers examinés"
+    )
+
+
+# --- sec.cors-ouvert -----------------------------------------------------------------------------
+
+_INDICES_CORS = re.compile(r"access-control-allow-origin|cors|origin")
+_CORS_ENTETE = re.compile(r"access-control-allow-origin[\"'\]]*\s*[:,=]?\s*[\"']?\s*\*", re.I)
+_CORS_VIDE = re.compile(r"\bcors\(\s*\)")
+_CORS_ORIGINE = re.compile(r"\borigins?[\"']?\s*[:=]\s*(?:[\"'`]\*[\"'`]|true\b)")
+_CORS_FLASK = re.compile(r"\bCORS\s*\(")
+_CORS_DJANGO = re.compile(r"\bCORS_(?:ALLOW_ALL_ORIGINS|ORIGIN_ALLOW_ALL)\s*=\s*True\b")
+_CORS_CREDENTIALS = re.compile(
+    r"credentials\s*:\s*true|access-control-allow-credentials|supports_credentials\s*=\s*true"
+    r"|cors_allow_credentials\s*=\s*true"
+)
+
+
+def _ouverture_cors(lignes: list[str], i: int, ext: str) -> str | None:
+    """Motif CORS ouvert trouvé sur la ligne i, ou None."""
+    ligne = lignes[i]
+    if _CORS_ENTETE.search(ligne):
+        return "Access-Control-Allow-Origin: *"
+    if ext == ".conf":
+        return None
+    code = _code_seul(ligne, ext)
+    if _CORS_VIDE.search(code):
+        return "cors() sans options"
+    m = _CORS_ORIGINE.search(ligne)
+    if m:
+        return " ".join(m.group(0).split())
+    if ext == ".py":
+        if _CORS_DJANGO.search(code):
+            return _CORS_DJANGO.search(code).group(0)
+        m = _CORS_FLASK.search(code)
+        if m:
+            arguments, _ = _arguments(lignes, i, m.end(), ext)
+            if arguments.strip() and not re.search(r"\b(?:origins|resources)\b", arguments):
+                return "CORS(app) sans origins"
+    return None
+
+
+def _regle_cors_ouvert(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.cors-ouvert : CORS ouvert à toutes les origines (en-tête *, cors() sans options, origin: '*' ou true,
+    Flask CORS(app) sans origins, CORS_ALLOW_ALL_ORIGINS)."""
+    fichiers = sorted(set(_fichiers_code(inv)) | set(inv.par_extension(".conf"))
+                      | {f for f in inv.fichiers if _nom(f) == ".htaccess"})
+    for fichier in fichiers:
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        suspectes = _lignes_suspectes(texte, _INDICES_CORS)
+        if not suspectes:
+            continue
+        nom = _nom(fichier)
+        ext = ".conf" if nom == ".htaccess" else PurePosixPath(fichier).suffix.lower()
+        lignes = texte.splitlines()
+        credentials = _CORS_CREDENTIALS.search(texte.lower()) is not None
+        for i in suspectes:
+            if i >= len(lignes) or _est_commentaire(lignes[i]):
+                continue
+            motif = _ouverture_cors(lignes, i, ext)
+            if not motif:
+                continue
+            indice = f"CORS ouvert à toutes les origines ({motif})"
+            indice += " ; credentials autorisés dans le même fichier" if credentials else " ; sans credentials"
+            res.candidats.append(_candidat(
+                "sec.cors-ouvert", "CORS ouvert à toutes les origines", fichier, i + 1, _extrait(lignes[i]), indice,
+                "majeure" if credentials else "mineure",
+                "Lister les origines autorisées (cors({ origin: ['https://app.exemple.fr'] }), "
+                "CORS(app, origins=[…]), add_header avec une origine précise) ; ne jamais combiner * ou origin: true "
+                "avec les credentials.",
+                "OWASP A05, CWE-942",
+            ))
+    res.verifications.append(
+        "CORS ouvert à toutes les origines (Access-Control-Allow-Origin *, cors() sans options, origin '*' ou true, "
+        f"Flask CORS(app) sans origins) : {len(fichiers)} fichiers examinés"
+    )
+
+
+# --- sec.cookie-sans-httponly --------------------------------------------------------------------
+
+_EXT_COOKIE = _EXT_JS | {".py"}
+_INDICES_COOKIE = re.compile(r"cookie|httponly")
+_COOKIE_JS = re.compile(r"\b(?:res|response|reply)\.cookie\s*\(")
+_COOKIE_PY = re.compile(r"\.set_cookie\s*\(")
+_COOKIE_DOCUMENT = re.compile(r"\bdocument\.cookie\s*=(?!=)\s*(?P<valeur>.+)")
+_COOKIE_FAUX_JS = re.compile(r"\b(?P<option>httpOnly|secure)\s*:\s*false\b", re.I)
+_COOKIE_DJANGO_FLASK = re.compile(r"\bSESSION_COOKIE_(?P<option>HTTPONLY|SECURE)[\"'\]]*\s*[=:]\s*False\b")
+_COOKIE_SESSION = re.compile(r"session|sess\b|(?<![a-z])sid(?![a-z])|token|auth|jwt", re.I)
+
+
+def _cookie_options(arguments: str, ext: str) -> tuple[str, str | None]:
+    """(nom du cookie, options) d'un appel res.cookie(nom, valeur, options) / set_cookie(nom, valeur, …)."""
+    code = _code_seul(arguments, ext)
+    morceaux, debut, profondeur = [], 0, 0
+    for k, c in enumerate(code):
+        if c in "([{":
+            profondeur += 1
+        elif c in ")]}":
+            profondeur = max(profondeur - 1, 0)
+        elif c == "," and profondeur == 0:
+            morceaux.append(arguments[debut:k])
+            debut = k + 1
+    morceaux.append(arguments[debut:])
+    nom = morceaux[0].strip()
+    options = ",".join(morceaux[2:]).strip() if len(morceaux) > 2 else None
+    return nom, options or None
+
+
+def _probleme_cookie(nom: str, options: str | None, ext: str) -> tuple[str, str] | None:
+    """(problème, référence) d'un appel de cookie, ou None s'il est correct ou invérifiable."""
+    if ext == ".py":
+        if not re.search(r"\bhttponly\s*=\s*True\b", options or ""):
+            return "set_cookie sans httponly=True", "CWE-1004"
+        if re.search(r"\bsecure\s*=\s*False\b", options):
+            return "set_cookie avec secure=False", "CWE-614"
+        return None
+    if options is None:
+        return "res.cookie sans options (httpOnly absent)", "CWE-1004"
+    if re.fullmatch(r"[A-Za-z_$][\w$.]*", options):
+        return None  # options dans une variable : invérifiable sans suivre le code
+    if not re.search(r"\bhttpOnly\s*:\s*true\b", options, re.I):
+        return "options de res.cookie sans httpOnly: true", "CWE-1004"
+    if re.search(r"\bsecure\s*:\s*false\b", options, re.I):
+        return "res.cookie avec secure: false", "CWE-614"
+    return None
+
+
+def _regle_cookie_sans_httponly(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.cookie-sans-httponly : cookie posé sans HttpOnly (ou avec secure désactivé), configuration de session
+    qui désactive HttpOnly ou Secure, cookie de session écrit par document.cookie."""
+    fichiers = [f for f in _fichiers_code(inv) if PurePosixPath(f).suffix.lower() in _EXT_COOKIE]
+    correction = ("Poser le cookie avec httpOnly: true, secure: true et sameSite: 'lax' (Flask : httponly=True, "
+                  "secure=True ; Django/Flask : SESSION_COOKIE_HTTPONLY = True, SESSION_COOKIE_SECURE = True) ; "
+                  "un cookie de session ne doit jamais être écrit par document.cookie.")
+    for fichier in fichiers:
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        suspectes = _lignes_suspectes(texte, _INDICES_COOKIE)
+        if not suspectes:
+            continue
+        ext = PurePosixPath(fichier).suffix.lower()
+        langage = ".py" if ext == ".py" else ".js"
+        lignes = texte.splitlines()
+        couvertes: set[int] = set()  # lignes d'options d'un appel déjà examiné
+        for i in suspectes:
+            if i >= len(lignes) or i in couvertes or _est_commentaire(lignes[i]):
+                continue
+            ligne = lignes[i]
+            code = _code_seul(ligne, langage)
+            trouve: tuple[str, str, str] | None = None  # (problème, référence, texte qui porte le nom)
+            m = (_COOKIE_PY if langage == ".py" else _COOKIE_JS).search(code)
+            if m:
+                arguments, _ = _arguments(lignes, i, m.end(), langage)
+                couvertes.update(range(i, i + arguments.count("\n") + 1))
+                nom, options = _cookie_options(arguments, langage)
+                probleme = _probleme_cookie(nom, options, langage)
+                if probleme:
+                    trouve = (*probleme, nom)
+            elif langage == ".py" and _COOKIE_DJANGO_FLASK.search(ligne):
+                option = _COOKIE_DJANGO_FLASK.search(ligne).group("option")
+                trouve = (f"SESSION_COOKIE_{option} = False",
+                          "CWE-1004" if option == "HTTPONLY" else "CWE-614", "session")
+            elif langage == ".js" and _COOKIE_FAUX_JS.search(ligne):
+                options = [o.group("option") for o in _COOKIE_FAUX_JS.finditer(ligne)]
+                httponly = any(o.lower() == "httponly" for o in options)
+                contexte = "\n".join(lignes[max(i - 5, 0):i + 1])
+                trouve = (" et ".join(f"{o}: false" for o in options) + " explicite",
+                          "CWE-1004" if httponly else "CWE-614", contexte)
+            elif langage == ".js" and _COOKIE_DOCUMENT.search(code):
+                valeur = _COOKIE_DOCUMENT.search(ligne).group("valeur")
+                if _COOKIE_SESSION.search(valeur.split("=", 1)[0]):
+                    trouve = ("cookie de session écrit par document.cookie (jamais HttpOnly)", "CWE-1004", valeur)
+            if not trouve:
+                continue
+            probleme, cwe, porteur = trouve
+            session = _COOKIE_SESSION.search(porteur) is not None
+            indice = probleme + (" ; cookie de session ou d'authentification" if session else "")
+            res.candidats.append(_candidat(
+                "sec.cookie-sans-httponly", "Cookie sans HttpOnly ou sans Secure", fichier, i + 1,
+                _extrait(ligne), indice, "majeure" if session else "mineure", correction, f"OWASP A05 / A07, {cwe}",
+            ))
+    res.verifications.append(
+        "cookies sans HttpOnly ou Secure (res.cookie, set_cookie, httpOnly/secure: false, SESSION_COOKIE_* = False, "
+        f"document.cookie de session) : {len(fichiers)} fichiers examinés"
+    )
+
+
+# --- sec.docker-root -----------------------------------------------------------------------------
+
+_DOCKER_FROM = re.compile(r"^\s*FROM\s+(?P<image>\S+)", re.I)
+_DOCKER_USER = re.compile(r"^\s*USER\s+(?P<user>\S+)", re.I)
+_COMPOSE_PRIVILEGIE = re.compile(r"^\s*privileged\s*:\s*[\"']?true[\"']?\s*(?:#.*)?$", re.I)
+_COMPOSE_ROOT = re.compile(r"^\s*user\s*:\s*[\"']?(?P<user>root|0)(?::[\w-]*)?[\"']?\s*(?:#.*)?$", re.I)
+
+
+def _regle_docker_root(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.docker-root : conteneur exécuté en root (dernière étape d'un Dockerfile sans USER ou en USER root)
+    ou privilégié (`privileged: true` dans un docker-compose)."""
+    dockerfiles = [f for f in inv.fichiers if _est_dockerfile(_nom(f))]
+    composes = [f for f in inv.fichiers if _est_compose(_nom(f))]
+    reference = "OWASP A05, CWE-250"
+    for fichier in sorted(dockerfiles):
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        lignes = texte.splitlines()
+        dernier_from, dernier_user = None, None
+        for i, ligne in enumerate(lignes):
+            if _DOCKER_FROM.match(ligne):
+                dernier_from, dernier_user = i, None
+            elif dernier_from is not None and _DOCKER_USER.match(ligne):
+                dernier_user = (i, _DOCKER_USER.match(ligne).group("user"))
+        if dernier_from is None:
+            continue
+        if dernier_user is None:
+            indice = "dernière étape sans instruction USER : le conteneur tourne en root"
+        elif dernier_user[1].split(":")[0].lower() in ("root", "0"):
+            indice = f"dernier USER de l'étape finale = {dernier_user[1]} (ligne {dernier_user[0] + 1})"
+        else:
+            continue
+        res.candidats.append(_candidat(
+            "sec.docker-root", "Conteneur exécuté en root", fichier, dernier_from + 1,
+            _extrait(lignes[dernier_from]), indice, "mineure",
+            "Créer un utilisateur sans privilège et terminer l'étape finale par USER (ex. USER node, USER 1000).",
+            reference,
+        ))
+    for fichier, n, ligne in _lignes(inv, sorted(composes), res):
+        if _COMPOSE_PRIVILEGIE.match(ligne):
+            indice, severite, titre = "privileged: true : le conteneur a tous les droits sur l'hôte", "majeure", \
+                "Conteneur privilégié"
+        elif _COMPOSE_ROOT.match(ligne):
+            indice, severite, titre = f"service exécuté en {ligne.strip()}", "mineure", "Conteneur exécuté en root"
+        else:
+            continue
+        res.candidats.append(_candidat(
+            "sec.docker-root", titre, fichier, n, ligne, indice, severite,
+            "Retirer privileged: true (ajouter seulement les cap_add nécessaires) et lancer le service avec un "
+            "utilisateur sans privilège (user: \"1000:1000\").",
+            reference,
+        ))
+    res.verifications.append(
+        "conteneurs en root ou privilégiés (Dockerfile sans USER dans l'étape finale, USER root, privileged: true, "
+        f"user: root) : {len(dockerfiles)} Dockerfile et {len(composes)} fichiers compose examinés"
+    )
+
+
+# --- sec.debug-actif -----------------------------------------------------------------------------
+
+_INDICES_DEBUG = re.compile(r"debug|display_errors|\.run\s*\(")
+_DEBUG_SETTINGS = re.compile(r"^\s*DEBUG\s*=\s*True\b")
+_DEBUG_APP = re.compile(r"\b\w+\.debug\s*=\s*True\b|\.config\[[\"']DEBUG[\"']\]\s*=\s*True\b")
+_DEBUG_RUN = re.compile(r"\.run\s*\(")
+_DEBUG_ENV = re.compile(r"\b(?P<nom>FLASK_DEBUG|APP_DEBUG)[\"']?\s*(?:[=:]|\s)\s*[\"']?(?:1|true|on)\b", re.I)
+_DEBUG_PHP = re.compile(r"\bini_set\s*\(\s*[\"']display_errors[\"']\s*,\s*[\"']?(?:1|on|true)\b", re.I)
+_DEBUG_INI = re.compile(r"^\s*(?:php_flag\s+|php_value\s+)?display_errors\s*=?\s*[\"']?(?:on|1|true)\b", re.I)
+
+
+def _fichiers_debug(inv: Inventaire) -> list[str]:
+    retenus = []
+    for f in inv.fichiers:
+        nom = _nom(f)
+        ext = PurePosixPath(nom).suffix.lower()
+        if _est_fichier_env(nom) or _est_fichier_test(f):
+            continue
+        if ext in (".py", ".php", ".yml", ".yaml", ".ini") or _est_dockerfile(nom) or nom == ".htaccess":
+            retenus.append(f)
+    return sorted(retenus)
+
+
+def _debug_ligne(fichier: str, lignes: list[str], i: int) -> str | None:
+    nom = _nom(fichier).lower()
+    ext = PurePosixPath(nom).suffix
+    ligne = lignes[i]
+    if ext == ".py":
+        code = _code_seul(ligne, ".py")
+        if nom.startswith(("settings", "config")) and _DEBUG_SETTINGS.match(code):
+            return "DEBUG = True"
+        m = _DEBUG_APP.search(ligne)
+        if m and code[m.start()] != "_":  # `_` : le motif est dans une chaîne
+            return " ".join(m.group(0).split())
+        m = _DEBUG_RUN.search(code)
+        if m:
+            arguments, _ = _arguments(lignes, i, m.end(), ".py")
+            if re.search(r"\bdebug\s*=\s*True\b", arguments):
+                return "app.run(debug=True)"
+        return None
+    if ext == ".php":
+        return "ini_set('display_errors', 1)" if _DEBUG_PHP.search(ligne) else None
+    if ext == ".ini" or nom == ".htaccess":
+        return "display_errors = On" if _DEBUG_INI.match(ligne) else None
+    m = _DEBUG_ENV.search(ligne)  # Dockerfile, compose, .yml
+    return f"{m.group('nom')} activé" if m else None
+
+
+def _regle_debug_actif(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.debug-actif : mode debug laissé actif (DEBUG = True, app.run(debug=True), FLASK_DEBUG/APP_DEBUG dans un
+    Dockerfile ou un YAML, display_errors PHP). Les .env* (sec.fichier-sensible) et fichiers de test sont exclus."""
+    fichiers = _fichiers_debug(inv)
+    for fichier in fichiers:
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        suspectes = _lignes_suspectes(texte, _INDICES_DEBUG)
+        if not suspectes:
+            continue
+        lignes = texte.splitlines()
+        for i in suspectes:
+            if i >= len(lignes) or _est_commentaire(lignes[i]):
+                continue
+            motif = _debug_ligne(fichier, lignes, i)
+            if not motif:
+                continue
+            res.candidats.append(_candidat(
+                "sec.debug-actif", "Mode debug actif", fichier, i + 1, _extrait(lignes[i]),
+                f"{motif} : traces, variables et parfois console interactive exposées aux visiteurs",
+                "majeure",
+                "Lire le mode debug depuis l'environnement, désactivé par défaut (DEBUG = os.environ.get('DEBUG') "
+                "== '1', app.run() sans debug, FLASK_DEBUG=0, display_errors = Off en production).",
+                "OWASP A05, CWE-489",
+            ))
+    res.verifications.append(
+        "mode debug actif (DEBUG = True, app.run(debug=True), FLASK_DEBUG/APP_DEBUG, display_errors) : "
+        f"{len(fichiers)} fichiers examinés"
+    )
+
+
 # --- Registre et point d'entrée ----------------------------------------------------------------
 
 Regle = Callable[[Inventaire, ResultatScan], None]
@@ -1441,6 +1880,11 @@ REGLES: list[tuple[str, Regle]] = [
     ("sec.sql-concat", _regle_sql_concat),
     ("sec.xss", _regle_xss),
     ("sec.exec-commande", _regle_exec_commande),
+    ("sec.chemin-entree", _regle_chemin_entree),
+    ("sec.cors-ouvert", _regle_cors_ouvert),
+    ("sec.cookie-sans-httponly", _regle_cookie_sans_httponly),
+    ("sec.docker-root", _regle_docker_root),
+    ("sec.debug-actif", _regle_debug_actif),
 ]
 
 
