@@ -599,11 +599,11 @@ AUDIT_LLM=aucun python audit.py <dépôt> --axes securite
 
 | Fichier | Rôle |
 | --- | --- |
-| `main.py` | CLI ; ajoute la racine au `sys.path`, configure le modèle, installe la trace, écrit `agent-juge.json` |
+| `main.py` | CLI ; ajoute la racine au `sys.path`, configure le modèle, installe la trace, écrit `agent-juge.json` puis, toujours, `agent-enqueteur.json` |
 | `agent/schemas.py` | Enveloppe commune (`Finding` identique à l'accessibilité), `SecurityMapping`, table `SEVERITES` |
 | `agent/project.py` | `construire_inventaire(chemin)` : `Inventaire.depuis`, refuse un dossier inexistant |
 | `agent/llm.py` | Façade sur `auditor.llm` : `configurer()`, `sans_modele()` ; tous les backends de `AUDIT_LLM` |
-| `agent/agents.py` | `agent_juge(inv, projet, paralleles)` → `ResultatAgent(rapport, constats, regles)` ; conversion `Constat` → `Finding` réutilisable |
+| `agent/agents.py` | `agent_juge(inv, projet, paralleles)` et `agent_enqueteur(inv, projet, constats_juge, actif)` → `ResultatAgent(rapport, constats, regles)` ; conversion `Constat` → `Finding` commune aux deux |
 
 Agent juge : `orchestrateur.scanner("securite", …)` (verifications → `manual_checks`, limites → `limitations`), puis `juge.juger` sur les candidats non certains avec `CONSIGNE_JUGE`. Les ids sont `SEC-JUGE-001`, `SEC-JUGE-002`… ; `regles` garde la correspondance id → `sec.*` pour l'agent conformité, puisque `Finding` n'a pas de champ règle.
 
@@ -618,8 +618,20 @@ Agent juge : `orchestrateur.scanner("securite", …)` (verifications → `manual
 | Candidat `certain=True` | `automated` | `high` |
 | Confirmé par le juge (`jugement="llm"`) | `mixed` | `medium` |
 | Échec du modèle (`jugement="outil"`) ou `AUDIT_LLM=aucun` | `automated` | `low` |
+| Constat de l'enquêteur vérifié par le code | `manual` | `medium` |
 
-`code_evidence`, `explanation` et `recommendation` repassent par `auditor.masquage.masquer`. Sans modèle, `limitations` contient « aucun modèle configuré : candidats non jugés, faux positifs possibles ». L'enquêteur et l'agent conformité sont à venir ; `--enqueteur` est déjà accepté et noté dans `limitations`.
+`code_evidence`, `explanation` et `recommendation` repassent par `auditor.masquage.masquer`. Sans modèle, `limitations` contient « aucun modèle configuré : candidats non jugés, faux positifs possibles ». L'agent conformité est à venir.
+
+Agent enquêteur (`--enqueteur`, désactivé par défaut même avec un modèle fort) : suit l'étape 4 de `auditor/orchestrateur.py`. `enqueteur.enqueter("securite", inv, CONSIGNE_ENQUETEUR, constats_juge, module)` envoie les fichiers source (numérotés, secrets masqués, lots de 60 000 caractères) au modèle avec un avertissement ; puis `verification.verifier_enqueteur(proposes, constats_juge, inv)`, obligatoire, rejette tout extrait absent de la ligne citée (±3) et tout doublon d'un constat du juge (même fichier, ±2 lignes). Les constats gardés deviennent `SEC-ENQ-001`, `SEC-ENQ-002`… (`verification="manual"`, `confidence="medium"`, textes masqués) et `regles` garde id → `sec.*` (ex. `sec.idor`).
+
+| Situation | `findings` | `limitations` |
+| --- | --- | --- |
+| Sans `--enqueteur` | `[]` | « enquêteur non demandé (--enqueteur) » |
+| `AUDIT_LLM=aucun` | `[]` | « enquêteur impossible sans modèle (AUDIT_LLM=aucun) » |
+| Petit modèle (`ollama`) | vérifiés | + « petit modèle, résultats de l'enquêteur limités » |
+| Toujours, avec un modèle | vérifiés | `N constat(s) proposé(s) par l'enquêteur, G gardé(s), R rejeté(s) (I extrait(s) introuvable(s) à la ligne citée, D doublon(s) du juge)`, à partir des compteurs `rejets_enqueteur` / `doublons_enqueteur` de la trace |
+| Lot en échec (`ErreurLLM`) | les autres lots | `K lot(s) de fichiers non analysé(s) : échec du modèle` |
+| Erreur imprévue | `[]` | `enquêteur interrompu : …` (masqué) |
 
 ```bash
 AUDIT_LLM=aucun python agents/security/main.py tests/fixtures/sec-secret-en-dur --sortie /tmp/sec
