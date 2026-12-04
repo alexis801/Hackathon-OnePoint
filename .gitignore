@@ -1,0 +1,27 @@
+# Configuration personnelle du modèle (jamais commitée)
+local.env
+.env
+.env.*
+!local.env.exemple
+
+# Cache des réponses LLM
+.cache/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Dépôts audités clonés dans ce dossier par erreur
+/depots/
+/audit-*/
+
+# Claude Code : réglages personnels
+.claude/settings.local.json
+
+.DS_Store
+
+# Les mini-dépôts piégés des tests peuvent contenir un faux .env (valeurs factices uniquement)
+!tests/fixtures/**/.env

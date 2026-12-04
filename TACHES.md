@@ -56,19 +56,33 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 
 ---
 
-## P4 · Intégration · TODO(prénom)
+## P4 · Intégration · Jérémie
 
 **En cours**
--
+- [11h30] Tests réels des backends (ollama, claude-cli, codex-cli) et de l'enquêteur
 
 **Fait**
--
+- [11h15] `contrat.py`, `requirements.txt`, `.gitignore`, `local.env.exemple`, `pytest.ini` (`auditeur/contrat.py`)
+- [11h15] Inventaire : fichiers texte filtrés, assets (binaires, `*.min.*`, textes > 300 Ko) avec tailles, `dossiers_generes`, `manifestes`, `contexte()`, et en plus `taille(f)` et `numeroter(f)` (`auditeur/inventaire.py`)
+- [11h25] Squelette de bout en bout : `AUDIT_LLM=aucun python audit.py <dépôt>` produit `RAPPORT.md`, `constats.json` et `trace.jsonl`. Un axe absent ou qui plante n'arrête pas l'audit (`audit.py`, `auditeur/orchestrateur.py`, `auditeur/rapport.py`)
+- [11h25] Client LLM `demander()` : extraction du JSON, relance sur erreur de validation, 2 nouvelles tentatives, cache, trace ; backends claude-cli, codex-cli, gemini-api, ollama, aucun (`auditeur/llm/`)
+- [11h25] Juge parallèle, enquêteur par lots de 60 000 car., vérification anti-hallucination, regroupement (`juge.py`, `enqueteur.py`, `verification.py`)
+- [11h25] Masquage des secrets en filet de sécurité, avant tout envoi au LLM et dans le rapport (`auditeur/masquage.py`)
+- [11h45] Décision : un candidat que le modèle n'a pas pu juger est gardé avec `jugement="outil"` (au lieu d'être exclu), et compté dans la section « Méthode »
+- [11h25] 28 tests sans réseau (`tests/test_integration.py`, `tests/fixtures/p4-mini/`)
 
 **Bloqué / besoin de quelqu'un**
 -
 
 **Demandes reçues**
 -
+
+**À savoir pour P1, P2, P3**
+- Testez votre axe en vrai : `AUDIT_LLM=aucun python audit.py ../audit-finale --axes <axe>` (scanners seuls) puis `AUDIT_LLM=ollama` (juge qwen). Le rapport est dans `rapports/<depot>/`, et les erreurs de votre module sont dans `trace.jsonl` (type `scanner_erreur`).
+- Un candidat dont le `fichier` n'existe pas dans l'inventaire est ignoré : utilisez des chemins relatifs tels que dans `inv.fichiers` ou `inv.assets`.
+- Le juge reçoit déjà un préambule commun (données non fiables, échelle de sévérité, cohérence). Votre `CONSIGNE_JUGE` ne porte que sur votre axe.
+- Facultatif : `FICHIERS_ENQUETEUR(inv) -> list[str]` dans votre module pour choisir les fichiers envoyés à l'enquêteur (sinon choix par extension).
+- `correction_proposee` est le texte affiché pour un candidat `certain=True` : remplissez-le.
 
 ---
 
@@ -78,4 +92,4 @@ Toute modification de `docs/CONTRAT.md` est proposée ici et validée par les 4 
 
 | Heure | Proposé par | Changement | Accord (P1 P2 P3 P4) |
 | --- | --- | --- | --- |
-| | | | |
+| 11h45 | P4 (Jérémie) | §1 et §4 : un candidat que le modèle n'a pas pu juger (panne, quota) est **gardé** dans le rapport avec `jugement="outil"` au lieu d'être exclu, pour ne pas perdre un vrai problème. Déjà codé dans `juge.py`. | P4 ✅ |
