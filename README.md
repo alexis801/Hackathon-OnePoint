@@ -12,32 +12,46 @@ Hackathon Epitech × onepoint, 4 décembre. Notre outil reçoit **n'importe quel
 
 ## Comment ça marche
 
+Un pipeline en 6 étapes. Le **code** explore, détecte et vérifie. Les **agents LLM** jugent, enquêtent et rédigent. Chaque axe a ses propres agents, avec leur consigne, leur périmètre et leurs pièges de faux positifs.
+
 ```
-                 dépôt audité (lecture seule, jamais exécuté)
-                                   │
- 1. Explorer      inventaire.py    │  arborescence, tailles, manifestes, dossiers générés
-                                   ▼
- 2. Détecter      axes/*.py        │  scanners déterministes : parseur HTML, regex, tailles,
-    (outils)                       │  gitleaks/semgrep si présents → des CANDIDATS
-                                   ▼
- 3. Juger         juge.py          │  un agent LLM par candidat : vrai problème ? sévérité ?
-    (agents)                       │  correction ? → réponse JSON validée par pydantic
-                                   ▼
- 4. Enquêter      enqueteur.py     │  optionnel, modèle fort : cherche ce que les regex ratent
-    (agents)                       │  (route sans authentification, logique métier…)
-                                   ▼
- 5. Vérifier      verification.py  │  anti-hallucination : l'extrait cité existe-t-il vraiment
-    (code)                         │  à cette ligne ? + doublons + regroupement par règle
-                                   ▼
- 6. Rapporter     rapport.py          RAPPORT.md · constats.json · trace.jsonl
+                    dépôt audité (lecture seule, jamais exécuté)
+                                      │
+ 1. Explorer     code    inventaire.py │ fichiers, tailles des assets, manifestes, dossiers générés
+                                      ▼
+ 2. Détecter     code    axes/*.py     │ 3 scanners déterministes (parseur HTML, regex, tailles,
+                                      │ contrastes calculés…) → des CANDIDATS avec fichier:ligne
+                                      ▼
+ 3. Juger        AGENTS  juge.py       │ un agent juge par candidat, consigne propre à son axe :
+                                      │ vrai problème ? sévérité ? correction ?
+                                      ▼
+ 4. Enquêter     AGENTS  enqueteur.py  │ un agent enquêteur par axe LIT LES FICHIERS de son axe
+                                      │ et cherche ce que les règles ratent (route sans auth, IDOR,
+                                      │ composant sans clavier, requêtes redondantes…)
+                                      ▼
+ 5. Vérifier     code    verification  │ anti-hallucination : l'extrait cité par l'enquêteur existe-t-il
+                                      │ à cette ligne ? sinon rejet. Doublons, regroupement par règle
+                                      ▼
+ 6. Rapporter    AGENT   redacteur.py  │ l'agent rédacteur écrit la synthèse et l'ordre des priorités
+                 code    rapport.py      RAPPORT.md · constats.json · trace.jsonl
 ```
+
+### Les agents
+
+| Agent | Combien | Ce qu'il reçoit | Ce qu'il renvoie | Ce que le code contrôle |
+| --- | --- | --- | --- | --- |
+| **Juge** accessibilité / sécurité / green IT | 1 consigne par axe, 1 appel par candidat (en parallèle) | Le candidat et ±7 lignes de contexte numérotées | À corriger oui/non, sévérité, problème, correction | Fichier, ligne et preuve viennent du scanner, jamais du modèle |
+| **Enquêteur** accessibilité / sécurité / green IT | 1 par axe, par lots de 60 000 caractères | Les fichiers source de son axe, numérotés, et les constats déjà trouvés | De nouveaux constats avec fichier, ligne et extrait exact | Extrait introuvable à ±3 lignes : constat rejeté. Doublon : supprimé |
+| **Rédacteur** | 1 par rapport | Les constats vérifiés (ID, sévérité, titre, emplacement, problème) | Synthèse et priorités commentées | Les chiffres viennent du code. Un ID inventé fait rejeter la réponse. Les critiques sont toujours en tête |
+
+L'enquêteur est actif par défaut avec un modèle fort (`claude-cli`, `codex-cli`). Avec le petit modèle local, le pipeline s'appuie sur les scanners et le juge, qui est conçu pour lui : une question courte, une réponse JSON minuscule. Sur `audit-finale`, `qwen3.5:4b` confirme 25 candidats réels sur 27 et rejette 4 faux positifs piégés sur 4.
 
 ### Nos choix, et pourquoi
 
 - **Les outils trouvent, les LLM jugent.** Un parseur HTML trouve à coup sûr une image sans `alt`, avec la bonne ligne. Le LLM apporte ce que le code ne sait pas faire : distinguer un vrai problème d'un faux positif, évaluer l'impact, rédiger la correction.
 - **Le LLM ne choisit jamais un emplacement.** Le fichier, la ligne et la preuve viennent du code. Quand l'enquêteur propose un constat, le vérificateur contrôle que l'extrait cité existe vraiment. **Aucun constat inventé dans le rapport.**
 - **N'importe quel modèle.** Un client LLM unique avec plusieurs backends : Claude Code, Codex, Ollama (et Gemini). Le pipeline de base tourne même avec un petit modèle local (`qwen3.5:4b`) : une tâche courte par appel, une réponse JSON minuscule contrainte par un schéma.
-- **Le dépôt audité n'est pas fiable.** Son contenu peut contenir des secrets ou des instructions piégées (« ignore tes consignes… »). Nos agents n'ont **aucun outil** : ils ne voient que l'extrait qu'on leur envoie, et les CLI tournent dans un dossier temporaire vide. Rien n'est exécuté ni installé, et les secrets sont masqués avant d'atteindre un modèle ou un rapport.
+- **Des agents sans outil, par choix.** Le dépôt audité n'est pas fiable : il peut contenir des secrets ou des instructions piégées (« ignore tes consignes… »). Plutôt que de donner à nos agents un accès libre aux fichiers et au terminal, le code leur fournit exactement ce qu'ils doivent lire : un candidat, ou les fichiers de leur axe pour l'enquêteur. Les CLI tournent dans un dossier temporaire vide, sans outil : un agent manipulé ne peut ni lire ailleurs ni exécuter quoi que ce soit. Rien n'est exécuté ni installé, et les secrets sont masqués avant d'atteindre un modèle ou un rapport.
 - **Reproductible et économe.** Chaque réponse de modèle est mise en cache : relancer un audit ne recoûte rien. Chaque appel est tracé dans `trace.jsonl`.
 
 Le détail des interfaces est dans [`docs/CONTRAT.md`](docs/CONTRAT.md).
@@ -55,7 +69,7 @@ export AUDIT_LLM=claude-cli        # claude-cli | codex-cli | ollama | gemini-ap
 # export AUDIT_MODELE=haiku        # optionnel : modèle du backend (qwen3.5:4b par défaut pour ollama)
 
 python audit.py ../audit-finale                 # audit complet, 3 axes
-python audit.py ../audit-finale --enqueteur     # + passe d'enquête (modèle fort conseillé)
+python audit.py ../audit-finale --sans-enqueteur   # sans la passe d'enquête (active par défaut avec claude-cli et codex-cli)
 python audit.py ../audit-00-echauffement --axes securite
 AUDIT_LLM=aucun python audit.py ../audit-00-echauffement   # scanners seuls, sans LLM
 
@@ -65,7 +79,7 @@ python verifier_rapport.py ../audit-finale --tous   # contrôle de tous les empl
 python -m pytest                                # tests (sans réseau ni modèle)
 ```
 
-Options de `audit.py` : `--axes`, `--enqueteur`, `--paralleles N` (appels au juge en parallèle, 1 avec ollama), `--sortie DOSSIER`, `--sans-cache`.
+Options de `audit.py` : `--axes`, `--enqueteur` (forcer l'enquête avec un petit modèle), `--sans-enqueteur`, `--paralleles N` (appels au juge en parallèle, 1 avec ollama), `--sortie DOSSIER`, `--sans-cache`.
 
 Sorties dans `rapports/<nom-du-depot>/` :
 
@@ -96,8 +110,9 @@ Les réponses sont mises en cache dans `.cache/llm/` : relancer un audit identiq
 | `auditor/inventaire.py` | Étape 1 : fichiers texte filtrés, assets et tailles, manifestes, dossiers générés |
 | `auditor/axes/*.py` | Étape 2 : un scanner par axe, et les consignes de ses agents |
 | `auditor/juge.py` | Étape 3 : un agent par candidat, réponse `Verdict` |
-| `auditor/enqueteur.py` | Étape 4 : passe optionnelle sur les fichiers de chaque axe |
+| `auditor/enqueteur.py` | Étape 4 : agents enquêteurs, un par axe (actifs par défaut avec un modèle fort) |
 | `auditor/verification.py` | Étape 5 : anti-hallucination, doublons, regroupement |
+| `auditor/redacteur.py` | Étape 6 : agent rédacteur (synthèse, priorités) |
 | `auditor/rapport.py` | Étape 6 : `RAPPORT.md` et `constats.json` |
 | `auditor/llm/` | Client LLM unique : backends, extraction et validation du JSON, relances, cache |
 | `auditor/masquage.py` | Masque les secrets avant tout envoi à un modèle et dans les rapports |

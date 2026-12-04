@@ -81,6 +81,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - [11h25] Client LLM `demander()` : extraction du JSON, relance sur erreur de validation, 2 nouvelles tentatives, cache, trace ; backends claude-cli, codex-cli, gemini-api, ollama, aucun (`auditeur/llm/`)
 - [11h25] Juge parallèle, enquêteur par lots de 60 000 car., vérification anti-hallucination, regroupement (`juge.py`, `enqueteur.py`, `verification.py`)
 - [11h25] Masquage des secrets en filet de sécurité, avant tout envoi au LLM et dans le rapport (`auditeur/masquage.py`)
+- [15h30] Architecture agentique : enquêteur par défaut avec un modèle fort, agent rédacteur (`auditor/redacteur.py`), README « Comment ça marche » et « Les agents » ; juge corrigé pour qwen (25/27 vrais problèmes confirmés, 4/4 faux positifs rejetés)
 - [15h00] Module d'accessibilité au format du contrat (voir section P1) ; fusion de `main` après le renommage `auditeur` → `auditor`
 - [12h00] Script `verifier_rapport.py` : 3 constats tirés au hasard avec la ligne réelle, ou `--tous` pour contrôler tous les emplacements (`verifier_rapport.py`, `tests/test_verifier_rapport.py`)
 - [12h00] README : utilisation, outils d'IA et modèles, organisation du code ; AGENTS.md : commandes
@@ -109,3 +110,4 @@ Toute modification de `docs/CONTRAT.md` est proposée ici et validée par les 4 
 | Heure | Proposé par | Changement | Accord (P1 P2 P3 P4) |
 | --- | --- | --- | --- |
 | 11h45 | P4 (Jérémie) | §1 et §4 : un candidat que le modèle n'a pas pu juger (panne, quota) est **gardé** dans le rapport avec `jugement="outil"` au lieu d'être exclu, pour ne pas perdre un vrai problème. Déjà codé dans `juge.py`. | P4 ✅ |
+| 15h30 | P4 (Jérémie) | §5 et §6 : l'enquêteur est **actif par défaut** avec un modèle fort (`claude-cli`, `codex-cli`), `--sans-enqueteur` pour le couper, `--enqueteur` pour le forcer avec ollama. Nouvel agent **rédacteur** (étape 6, `auditor/redacteur.py`) : synthèse et priorités, chiffres et ID contrôlés par le code. Le juge demande `a_corriger: oui/non` au modèle, converti en `Verdict` (contrat inchangé). Déjà codé. | P4 ✅ |
