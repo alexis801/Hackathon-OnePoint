@@ -11,6 +11,16 @@ Le scanner est déterministe, sans LLM ni réseau, et ne lit le dépôt qu'à tr
 - **Candidat certain** (`certain=True`) : fait mesurable (poids, format lu dans l'en-tête, attribut absent). Il devient un constat sans passer par le juge.
 - **Candidat à juger** : le scanner a vérifié le motif, le juge décide s'il gaspille réellement (code mort, saisie déjà temporisée, déclenchement par un clic…).
 
+## Agents
+
+| Agent | Ce qu'il reçoit | Consigne |
+| --- | --- | --- |
+| Juge | Un candidat non certain et ±7 lignes de contexte ; répond en JSON (`Verdict`) | `CONSIGNE_JUGE` |
+| Enquêteur « front » (`--enqueteur`) | Pages, gabarits, CSS et JavaScript du navigateur, numérotés, et les constats déjà trouvés | `CONSIGNE_ENQUETEUR_FRONT` |
+| Enquêteur « back » (`--enqueteur`) | Code serveur, accès aux données, configuration et manifestes | `CONSIGNE_ENQUETEUR_BACK` |
+
+Les sous-agents enquêteurs sont déclarés dans `ENQUETEURS`, en fin de module. La répartition des fichiers (`_repartition`) suit l'extension, le dossier (`public/`, `views/` contre `routes/`, `server/`…), les scripts chargés par une page, puis le contenu (`require`, `app.listen` contre `document.`, `window.`). Chaque constat d'un sous-agent indique sa source (`enqueteur-front:<modèle>`) et passe par la même vérification anti-hallucination. `CONSIGNE_ENQUETEUR` et `FICHIERS_ENQUETEUR` restent le repli d'un enquêteur unique.
+
 ## Règles
 
 | Règle | Ce qui est détecté | Certain | Sévérité | Référence |

@@ -142,8 +142,9 @@ def auditer(
                 print(f"[4/6] Enquêteur : attention, {cfg.description} est un petit modèle, résultats limités")
             proposes: list[Constat] = []
             for axe in axes:
-                consigne = getattr(modules[axe], "CONSIGNE_ENQUETEUR", "") if modules[axe] else ""
-                proposes += enqueteur.enqueter(axe, inv, consigne, constats, modules[axe])
+                # Un enquêteur par axe, ou un par sous-agent si le module déclare ENQUETEURS.
+                for nom, consigne, cible in enqueteur.sous_enqueteurs(modules[axe]):
+                    proposes += enqueteur.enqueter(axe, inv, consigne, constats + proposes, cible, sous_agent=nom)
             # 5a. Vérification anti-hallucination
             gardes = verification.verifier_enqueteur(proposes, constats, inv)
             print(f"[4/6] Enquêteur : {len(proposes)} constats proposés, {len(gardes)} vérifiés et gardés")

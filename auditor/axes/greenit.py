@@ -102,6 +102,34 @@ CONSIGNE_ENQUETEUR = (
     "Ne signale que ce que tu vois dans le code fourni. Cite chaque ligne telle quelle."
 )
 
+# Sous-agents enquêteurs (ENQUETEURS, en fin de fichier) : chacun ne voit que ses fichiers, avec une consigne
+# courte. La consigne générale ci-dessus reste le repli d'un orchestrateur qui ne connaît pas ENQUETEURS.
+CONSIGNE_ENQUETEUR_FRONT = (
+    "Tu es le sous-agent green IT « front » : tu ne lis que le code chargé dans le navigateur "
+    "(pages, gabarits, CSS, JavaScript client).\n"
+    "Cherche les gaspillages que des regex ratent :\n"
+    "- ressource chargée sur toutes les pages alors qu'une seule s'en sert (script, carte, CSS, bibliothèque) ;\n"
+    "- composant initialisé dans un élément masqué ou jamais affiché ;\n"
+    "- données redemandées au serveur alors qu'elles sont déjà en mémoire ou n'ont pas changé ;\n"
+    "- objet ou calcul coûteux recréé à chaque appel, rendu ou tour de boucle (formateur, expression "
+    "régulière, recherche dans le DOM) ;\n"
+    "- écouteurs scroll/resize/input sans limitation, minuteries jamais arrêtées ou actives onglet caché ;\n"
+    "- vidéo, animation ou carrousel lancés sans action de l'utilisateur.\n"
+    "Ne signale que ce que tu vois dans le code fourni. Cite chaque ligne telle quelle."
+)
+CONSIGNE_ENQUETEUR_BACK = (
+    "Tu es le sous-agent green IT « back » : tu ne lis que le code serveur "
+    "(routes, accès aux données, configuration, scripts).\n"
+    "Cherche les gaspillages que des regex ratent :\n"
+    "- requêtes en cascade ou dans une boucle (N+1), y compris via un ORM ou une fonction appelée ;\n"
+    "- appel à une API externe ou calcul coûteux répété pour les mêmes entrées, sans cache ;\n"
+    "- données lues en entier pour n'en renvoyer qu'une partie (pas de pagination, de filtre, de colonnes) ;\n"
+    "- requête SQL recompilée à chaque appel, index manquant sur une colonne filtrée ou triée ;\n"
+    "- données conservées sans durée limite (logs, sessions, fichiers téléversés, lignes jamais purgées) ;\n"
+    "- réponses sans compression ni en-têtes de cache alors que le contenu change rarement.\n"
+    "Ne signale que ce que tu vois dans le code fourni. Cite chaque ligne telle quelle."
+)
+
 
 # --- Helpers communs --------------------------------------------------------------------------
 
@@ -1823,3 +1851,85 @@ def trouver_candidats(inv: Inventaire) -> ResultatScan:
     _CACHE_BALISES.clear()
     _noter_limite(res, "analyse statique : poids réellement transférés (compression, cache) et EcoIndex non mesurés")
     return res
+
+
+# --- Sous-agents enquêteurs : répartition des fichiers entre « front » et « back » -------------
+
+DOSSIERS_FRONT = {
+    "public", "static", "assets", "client", "frontend", "front", "www", "web", "views", "templates",
+    "pages", "components", "layouts", "partials", "js", "css", "styles", "scss",
+}
+DOSSIERS_BACK = {
+    "server", "serveur", "backend", "back", "api", "routes", "controllers", "models", "middleware",
+    "middlewares", "db", "database", "services", "scripts", "migrations", "lib", "config",
+}
+EXTENSIONS_FRONT = EXTENSIONS_GABARITS + EXTENSIONS_CSS + (".htm", ".pug")
+EXTENSIONS_BACK = (".py", ".rb", ".go", ".java", ".kt", ".cs", ".sql", ".conf", ".yml", ".yaml", ".toml")
+NOMS_BACK = {"package.json", "Dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "Procfile"}
+_MOTIF_SERVEUR = re.compile(r"\brequire\s*\(|\bmodule\.exports\b|\bprocess\.env\b|\.listen\s*\(|\bexpress\s*\(")
+_MOTIF_NAVIGATEUR = re.compile(r"\bdocument\.|\bwindow\.|\blocalStorage\b|\bsessionStorage\b")
+
+
+def _cote(inv: Inventaire, fichier: str, scripts_pages: set[str]) -> str | None:
+    """"front", "back" ou None (fichier sans intérêt pour l'enquêteur green IT)."""
+    chemin = PurePosixPath(fichier)
+    ext = chemin.suffix.lower()
+    dossiers = {p.lower() for p in chemin.parts[:-1]}
+    if chemin.name in NOMS_BACK or chemin.name.startswith("requirements") or "nginx" in chemin.name:
+        return "back"
+    if ext == ".php":
+        return "front" if re.search(r"<(?:html|body|div|img|script)\b", inv.lire(fichier), re.IGNORECASE) else "back"
+    if ext in (".jsx", ".tsx", ".vue", ".svelte") or ext in EXTENSIONS_FRONT:
+        return "front"
+    if ext in EXTENSIONS_BACK:
+        return "back"
+    if ext not in (".js", ".mjs", ".cjs", ".ts"):
+        return None
+    if fichier in scripts_pages or (dossiers & DOSSIERS_FRONT and not dossiers & DOSSIERS_BACK):
+        return "front"
+    if dossiers & DOSSIERS_BACK:
+        return "back"
+    texte = inv.lire(fichier)
+    if _MOTIF_SERVEUR.search(texte):
+        return "back"
+    return "front" if _MOTIF_NAVIGATEUR.search(texte) else "back"
+
+
+def _repartition(inv: Inventaire) -> dict[str, list[str]]:
+    """Fichiers texte du dépôt (hors tests et documentation) répartis entre « front » et « back »."""
+    scripts_pages: set[str] = set()
+    for page in _gabarits(inv):
+        for b in _balises(inv, page):
+            if b.nom == "script" and b.attrs.get("src"):
+                cible = _resoudre(inv, page, b.attrs["src"])
+                if cible:
+                    scripts_pages.add(cible)
+    cotes: dict[str, list[str]] = {"front": [], "back": []}
+    for f in sorted(inv.fichiers):
+        if _hors_production(f) or PurePosixPath(f).name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml"):
+            continue
+        cote = _cote(inv, f, scripts_pages)
+        if cote:
+            cotes[cote].append(f)
+    return cotes
+
+
+def fichiers_front(inv: Inventaire) -> list[str]:
+    return _repartition(inv)["front"]
+
+
+def fichiers_back(inv: Inventaire) -> list[str]:
+    return _repartition(inv)["back"]
+
+
+def FICHIERS_ENQUETEUR(inv: Inventaire) -> list[str]:  # noqa: N802 : nom imposé par enqueteur.py
+    """Repli pour un enquêteur unique : tous les fichiers des deux sous-agents."""
+    cotes = _repartition(inv)
+    return cotes["front"] + cotes["back"]
+
+
+# Lu par l'orchestrateur (enqueteur.sous_enqueteurs) : un appel au modèle par sous-agent et par lot de fichiers.
+ENQUETEURS = {
+    "front": {"consigne": CONSIGNE_ENQUETEUR_FRONT, "fichiers": fichiers_front},
+    "back": {"consigne": CONSIGNE_ENQUETEUR_BACK, "fichiers": fichiers_back},
+}
