@@ -14,7 +14,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 -
 
 **Fait**
--
+- [15h00] *(fait par P4 à la demande de l'équipe)* Mise au format du contrat du travail de `agents/accessibility/` : `auditor/axes/accessibilite.py` avec 9 règles déterministes (img sans alt, champ sans label, lang, zoom bloqué, titres, clic sans clavier, tabindex positif, liens/boutons vides, outline supprimé, contrastes calculés avec variables CSS), lecture des gabarits HTML/EJS/JSX à la bonne ligne, références WCAG/RGAA ; `CONSIGNE_JUGE` et `CONSIGNE_ENQUETEUR` reprennent le périmètre et les pièges des agents « structure » et « interactions ». Fixtures `a11y-piege/` et `a11y-sain/` (0 candidat), 16 tests (`tests/test_accessibilite.py`). `agents/accessibility/` n'est pas modifié.
 
 **Bloqué / besoin de quelqu'un**
 -
@@ -81,6 +81,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - [11h25] Client LLM `demander()` : extraction du JSON, relance sur erreur de validation, 2 nouvelles tentatives, cache, trace ; backends claude-cli, codex-cli, gemini-api, ollama, aucun (`auditeur/llm/`)
 - [11h25] Juge parallèle, enquêteur par lots de 60 000 car., vérification anti-hallucination, regroupement (`juge.py`, `enqueteur.py`, `verification.py`)
 - [11h25] Masquage des secrets en filet de sécurité, avant tout envoi au LLM et dans le rapport (`auditeur/masquage.py`)
+- [15h00] Module d'accessibilité au format du contrat (voir section P1) ; fusion de `main` après le renommage `auditeur` → `auditor`
 - [12h00] Script `verifier_rapport.py` : 3 constats tirés au hasard avec la ligne réelle, ou `--tous` pour contrôler tous les emplacements (`verifier_rapport.py`, `tests/test_verifier_rapport.py`)
 - [12h00] README : utilisation, outils d'IA et modèles, organisation du code ; AGENTS.md : commandes
 - [11h45] Décision : un candidat que le modèle n'a pas pu juger est gardé avec `jugement="outil"` (au lieu d'être exclu), et compté dans la section « Méthode »
