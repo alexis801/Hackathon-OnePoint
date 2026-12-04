@@ -2,8 +2,6 @@
 
 Documentation de référence du module `auditor/axes/securite.py` (rôle P2). Historique : [`CHANGELOG.md`](../CHANGELOG.md). Correspondance règle → OWASP Top 10 → CWE : [`securite-owasp.md`](securite-owasp.md).
 
-> Les chemins suivent [`docs/CONTRAT.md`](CONTRAT.md) (`auditeur/…`), qui fait foi et que le code importe. Sur `main`, le dossier s'appelle pour l'instant `auditor/` (renommage incomplet du commit `671ce7a`, signalé à P4 dans `TACHES.md`).
-
 **Sommaire** : [1. Rôle](#1-rôle-de-laxe) · [2. Garanties](#2-garanties) · [3. Architecture](#3-architecture-du-module) · [4. Ajouter une règle](#4-ajouter-une-règle) · [5. Outils externes](#5-outils-externes-optionnels) · [6. Règles](#6-règles) · [7. Fiches](#7-fiches) · [8. Consignes LLM](#8-consignes-llm) · [9. Lancer l'axe seul](#9-lancer-laxe-seul)
 
 Fiches §7 : [fichier-sensible](#secfichier-sensible) · [env-hors-gitignore](#secenv-hors-gitignore) · [secret-en-dur](#secsecret-en-dur) · [sql-concat](#secsql-concat) · [xss](#secxss) · [exec-commande](#secexec-commande) · [chemin-entree](#secchemin-entree) · [cors-ouvert](#seccors-ouvert) · [cookie-sans-httponly](#seccookie-sans-httponly) · [docker-root](#secdocker-root) · [debug-actif](#secdebug-actif) · [hash-faible](#sechash-faible) · [dependance-vulnerable](#secdependance-vulnerable) · [dependance-abandonnee](#secdependance-abandonnee) · [version-non-figee](#secversion-non-figee)
