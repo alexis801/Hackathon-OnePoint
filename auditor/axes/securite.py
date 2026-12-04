@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from bisect import bisect_right
 from itertools import accumulate
 from pathlib import Path, PurePosixPath
@@ -1868,6 +1869,463 @@ def _regle_debug_actif(inv: Inventaire, res: ResultatScan) -> None:
     )
 
 
+# --- sec.hash-faible -----------------------------------------------------------------------------
+
+_EXT_HASH = _EXT_JS | {".py", ".php", ".java", ".kt"}
+_MOTS_MDP = re.compile(r"passw(?:or)?d|pwd|mdp|mot_?de_?passe", re.I)
+_INDICES_HASH = re.compile(r"md5|sha-?1|passw|pwd|mdp|mot_?de_?passe|motdepasse")
+_HASH_FAIBLE = {
+    ".py": re.compile(r"\bhashlib\s*\.\s*(?P<algo>md5|sha1)\s*\(|\bhashlib\s*\.\s*new\s*\(\s*[\"'](?P<algo2>md5|sha1)[\"']", re.I),
+    ".js": re.compile(r"\bcreateHash\s*\(\s*[\"'`](?P<algo>md5|sha1)[\"'`]|\bCryptoJS\s*\.\s*(?P<algo2>MD5|SHA1)\s*\(", re.I),
+    ".php": re.compile(r"(?<![\w$>:\\])(?P<algo>md5|sha1)\s*\(", re.I),
+    ".java": re.compile(r"\bMessageDigest\s*\.\s*getInstance\s*\(\s*\"(?P<algo>MD5|SHA-?1)\"", re.I),
+}
+# Comparaison (==, ===, !=, !==) : pas <=, >=, =>, ni une affectation.
+_COMPARAISON = re.compile(r"(?<![=!<>])(?:===?|!==?)(?!=)")
+_FIN_OPERANDE = re.compile(r"&&|\|\||\band\b|\bor\b|[;,?:]|\)\s*\{|\)\s*$")
+_DEBUT_OPERANDE = re.compile(r".*(?:&&|\|\||\band\b|\bor\b|\bif\b|\breturn\b|\bnot\b|[(,;!?:{])\s*", re.S)
+# Opérande qui n'est pas un mot de passe en clair : empreinte, longueur, type, confirmation de saisie.
+_OPERANDE_ANODIN = re.compile(
+    r"hash|digest|bcrypt|argon|scrypt|pbkdf|crypt|\.length\b|\blen\s*\(|typeof|confirm|repeat|retype|again|verif"
+    r"|password2|old|new|current|ancien|nouveau",
+    re.I,
+)
+
+
+def _operandes(code: str, ligne: str, debut: int, fin: int) -> tuple[str, str]:
+    """(gauche, droite) d'une comparaison de `ligne` entre `debut` et `fin`, coupées aux opérateurs logiques."""
+    gauche_code = code[:debut]
+    m = _DEBUT_OPERANDE.match(gauche_code)
+    gauche = ligne[m.end() if m else 0:debut]
+    droite_code = code[fin:]
+    k = len(droite_code)
+    profondeur = 0
+    for j, c in enumerate(droite_code):
+        if c in "([{":
+            profondeur += 1
+        elif c in ")]}":
+            if profondeur == 0:
+                k = j
+                break
+            profondeur -= 1
+        elif profondeur == 0 and _FIN_OPERANDE.match(droite_code, j):
+            k = j
+            break
+    return gauche.strip(), ligne[fin:fin + k].strip()
+
+
+def _comparaison_en_clair(ligne: str, ext: str) -> str | None:
+    """`user.password === req.body.password` : texte de la comparaison si un mot de passe y est comparé en clair."""
+    langage = ext if ext in (".py", ".php") else ".js"
+    code = _code_seul(ligne, langage)
+    for m in _COMPARAISON.finditer(code):
+        gauche, droite = _operandes(code, ligne, m.start(), m.end())
+        if not gauche or not droite:
+            continue
+        if _est_constante(gauche, langage) or _est_constante(droite, langage):
+            continue  # password == "" / === undefined
+        if _OPERANDE_ANODIN.search(gauche) or _OPERANDE_ANODIN.search(droite):
+            continue
+        mdp_g, mdp_d = _MOTS_MDP.search(gauche), _MOTS_MDP.search(droite)
+        if (mdp_g and (mdp_d or _SOURCES_UTILISATEUR.search(droite))) or (mdp_d and _SOURCES_UTILISATEUR.search(gauche)):
+            return f"{gauche} {m.group(0)} {droite}"
+    return None
+
+
+def _regle_hash_faible(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.hash-faible : MD5 ou SHA1 appliqué près d'un mot de passe (±3 lignes), ou mot de passe comparé en clair
+    (`user.password === req.body.password`)."""
+    fichiers = [f for f in _fichiers_code(inv) if PurePosixPath(f).suffix.lower() in _EXT_HASH]
+    for fichier in fichiers:
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        suspectes = _lignes_suspectes(texte, _INDICES_HASH)
+        if not suspectes:
+            continue
+        ext = PurePosixPath(fichier).suffix.lower()
+        langage = ".java" if ext in (".java", ".kt") else ext if ext in (".py", ".php") else ".js"
+        lignes = texte.splitlines()
+        for i in suspectes:
+            if i >= len(lignes) or _est_commentaire(lignes[i]):
+                continue
+            ligne = lignes[i]
+            code = _code_seul(ligne, ".js" if langage == ".java" else langage)
+            m = _HASH_FAIBLE[langage].search(ligne)
+            if m and code[m.start()] == ligne[m.start()] and not re.search(r"usedforsecurity\s*=\s*False", ligne):
+                voisines = lignes[max(i - 3, 0):i + 4]
+                mot = next((t.group(0) for t in map(_MOTS_MDP.search, voisines) if t), None)
+                if mot:
+                    algo = (m.group("algo") or m.group("algo2") if "algo2" in m.re.groupindex else m.group("algo")).lower()
+                    res.candidats.append(_candidat(
+                        "sec.hash-faible", "Mot de passe haché en MD5 ou SHA1", fichier, i + 1, _extrait(ligne),
+                        f"{algo} appliqué près d'un mot de passe (`{mot}` à 3 lignes au plus) : empreinte rapide, "
+                        "cassable par dictionnaire", "majeure",
+                        "Hacher les mots de passe avec un algorithme lent et salé : bcrypt (bcrypt.hash / bcrypt.compare), "
+                        "argon2 (argon2-cffi, password_hash() en PHP) ou PBKDF2 ; MD5 et SHA1 restent possibles "
+                        "pour une empreinte de fichier.",
+                        "OWASP A02, CWE-328 / CWE-916",
+                    ))
+                    continue
+            comparaison = _comparaison_en_clair(ligne, ext)
+            if comparaison:
+                res.candidats.append(_candidat(
+                    "sec.hash-faible", "Mot de passe comparé en clair", fichier, i + 1, _extrait(ligne),
+                    f"comparaison en clair : {_abreger(comparaison, 80)} ; le mot de passe est stocké sans empreinte",
+                    "majeure",
+                    "Stocker une empreinte bcrypt ou argon2 et comparer avec la fonction dédiée (bcrypt.compare, "
+                    "check_password_hash, password_verify), jamais avec == sur le mot de passe.",
+                    "OWASP A02, CWE-256",
+                ))
+    res.verifications.append(
+        "mots de passe hachés en MD5/SHA1 ou comparés en clair (hashlib, createHash, CryptoJS, md5()/sha1() PHP, "
+        f"MessageDigest ; ==/=== entre mots de passe) : {len(fichiers)} fichiers examinés"
+    )
+
+
+# --- Dépendances : helpers partagés --------------------------------------------------------------
+
+_SECTIONS_NPM = ("dependencies", "devDependencies")
+_VERSION = re.compile(r"v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:[-+][\w.\-+]*)?")
+_NON_FIGEES_NPM = {"*", "latest", "x", "X", ""}
+_REQ_LIGNE = re.compile(
+    r"^(?P<nom>[A-Za-z0-9][A-Za-z0-9._\-]*)\s*(?:\[[^\]]*\])?\s*(?P<contrainte>(?:===?|~=|!=|<=?|>=?)[^;#]*)?\s*(?P<reste>[;#@].*)?$"
+)
+
+
+class _Dependance(NamedTuple):
+    manifeste: str  # chemin relatif du manifeste
+    ecosysteme: str  # "npm" ou "pypi"
+    nom: str  # tel qu'écrit
+    version: str  # plage npm ou contrainte pip ("" si absente)
+    ligne: int | None  # 1-based
+    extrait: str
+
+
+def _nom_pypi(nom: str) -> str:
+    """Nom normalisé (PEP 503) : PyYAML, pyyaml, py_yaml -> pyyaml / py-yaml."""
+    return re.sub(r"[-_.]+", "-", nom).lower()
+
+
+def _version_minimale(plage: str) -> tuple[int, int, int] | None:
+    """Plus petite version admise par une plage npm (`^4.16.0` -> (4, 16, 0), `~`, `>=`, `=`, `1.x`, `a || b`) ;
+    None si elle est illisible (git, fichier, alias npm:, `<2.0.0` sans borne basse, `*`, `latest`)."""
+    minimales = []
+    for alternative in plage.split("||"):
+        alternative = alternative.strip()
+        if " - " in alternative:  # 1.2.3 - 2.0.0
+            alternative = alternative.split(" - ", 1)[0].strip()
+        bornes = alternative.split()
+        if not bornes:
+            return None
+        basse = next((b for b in bornes if not b.startswith("<")), None)
+        if basse is None:
+            return None
+        m = _VERSION.fullmatch(re.sub(r"^(?:\^|~|>=|=)\s*", "", basse))
+        if not m:
+            return None
+        minimales.append(tuple(int(g) if g and g.isdigit() else 0 for g in m.groups()))
+    return min(minimales) if minimales else None
+
+
+def _ligne_cle(lignes: list[str], cle: str, apres: int = 0) -> int | None:
+    """Index (0-based) de la première ligne, à partir de `apres`, où `"cle":` apparaît ; None sinon."""
+    motif = re.compile(r"\"" + re.escape(cle) + r"\"\s*:")
+    for i in range(apres, len(lignes)):
+        if motif.search(lignes[i]):
+            return i
+    return None
+
+
+def _manifestes(inv: Inventaire, *noms: str) -> list[str]:
+    """Manifestes de l'inventaire : `package.json` et/ou `requirements*.txt`, triés."""
+    retenus = []
+    for f in inv.manifestes:
+        nom = _nom(f)
+        if ("package.json" in noms and nom == "package.json") or (
+            "requirements" in noms and nom.startswith("requirements") and nom.endswith(".txt")
+        ):
+            retenus.append(f)
+    return sorted(retenus)
+
+
+def _dependances(inv: Inventaire, res: ResultatScan) -> list[_Dependance]:
+    """Dépendances déclarées dans les package.json (dependencies, devDependencies) et requirements*.txt.
+    Un manifeste illisible ou invalide est sauté et noté dans `limites` (une fois)."""
+    deps: list[_Dependance] = []
+    for manifeste in _manifestes(inv, "package.json"):
+        texte = inv.manifestes.get(manifeste) or _lire(inv, manifeste, res) or ""
+        try:
+            donnees = json.loads(texte)
+        except ValueError:
+            _noter_limite(res, f"{manifeste} : JSON invalide, dépendances non vérifiées")
+            continue
+        if not isinstance(donnees, dict):
+            continue
+        lignes = texte.splitlines()
+        for section in _SECTIONS_NPM:
+            paquets = donnees.get(section)
+            if not isinstance(paquets, dict):
+                continue
+            debut = _ligne_cle(lignes, section) or 0
+            for nom, version in paquets.items():
+                i = _ligne_cle(lignes, nom, debut)
+                i = _ligne_cle(lignes, nom) if i is None else i
+                extrait = lignes[i].strip() if i is not None else f'"{nom}": "{version}"'
+                deps.append(_Dependance(manifeste, "npm", nom, str(version).strip(), i + 1 if i is not None else None,
+                                        extrait))
+    for manifeste in _manifestes(inv, "requirements"):
+        texte = inv.manifestes.get(manifeste)
+        texte = texte if texte is not None else _lire(inv, manifeste, res) or ""
+        for n, brute in enumerate(texte.splitlines(), 1):
+            ligne = brute.strip()
+            if not ligne or ligne.startswith(("#", "-")):
+                continue  # commentaire, option (-r, -e, --index-url)
+            m = _REQ_LIGNE.match(ligne)  # une URL ou un chemin ne correspond pas : ignoré
+            if not m:
+                continue
+            reste = m.group("reste") or ""
+            if reste.startswith("@"):
+                continue  # paquet @ URL : référence directe, figée par l'URL
+            deps.append(_Dependance(manifeste, "pypi", m.group("nom"), (m.group("contrainte") or "").strip(), n, ligne))
+    return deps
+
+
+# --- sec.dependance-vulnerable -------------------------------------------------------------------
+
+# (écosystème, nom en minuscules) -> (première version corrigée, indice). Uniquement des entrées sûres ;
+# un numéro de CVE n'est cité que s'il est certain. Sources : avis GitHub (GHSA) et NVD de chaque CVE.
+_VERSIONS_VULNERABLES: dict[tuple[str, str], tuple[tuple[int, int, int], str]] = {
+    ("npm", "express"): ((4, 17, 3), "CVE-2022-24999 (qs, pollution de prototype et déni de service)"),
+    ("npm", "lodash"): ((4, 17, 21), "CVE-2021-23337 (injection de commande via template)"),
+    ("npm", "minimist"): ((1, 2, 6), "CVE-2021-44906 (pollution de prototype)"),
+    ("npm", "jquery"): ((3, 5, 0), "CVE-2020-11022 (XSS dans htmlPrefilter)"),
+    ("npm", "axios"): ((0, 21, 1), "CVE-2020-28168 (SSRF par redirection)"),
+    ("npm", "moment"): ((2, 29, 4), "CVE-2022-31129 (déni de service par expression régulière)"),
+    ("npm", "handlebars"): ((4, 7, 7), "CVE-2021-23369 (exécution de code à la compilation)"),
+    ("pypi", "requests"): ((2, 31, 0), "CVE-2023-32681 (fuite de l'en-tête Proxy-Authorization)"),
+    ("pypi", "pyyaml"): ((5, 4, 0), "CVE-2020-14343 (exécution de code avec full_load)"),
+}
+BUDGET_SCAN = 4.5  # secondes : tout trouver_candidats, gitleaks compris, doit rester sous 5 s
+DELAI_NPM = 3  # secondes au plus pour un npm audit
+_DELAI_NPM_MIN = 1.0  # en dessous, npm audit n'a pas le temps de répondre : on ne le lance pas
+_MARGE_APRES_NPM = 0.3  # temps gardé pour les règles qui suivent
+_debut_scan: float | None = None  # posé par trouver_candidats
+
+
+def _temps_restant() -> float:
+    debut = _debut_scan if _debut_scan is not None else time.monotonic()
+    return BUDGET_SCAN - (time.monotonic() - debut) - _MARGE_APRES_NPM
+
+
+def _verrou_npm(inv: Inventaire, manifeste: str) -> str | None:
+    """`package-lock.json` voisin du package.json, dans `inv.fichiers` ou `inv.assets` (> 300 Ko)."""
+    parent = PurePosixPath(manifeste).parent
+    verrou = (parent / "package-lock.json").as_posix() if str(parent) != "." else "package-lock.json"
+    return verrou if verrou in inv.fichiers or verrou in inv.assets else None
+
+
+def _npm_audit(inv: Inventaire, manifeste: str, verrou: str, executable: str, res: ResultatScan) -> dict | None:
+    """Lance `npm audit --json --package-lock-only --ignore-scripts` sur une COPIE de package.json et
+    package-lock.json (dossier temporaire : le .npmrc du dépôt audité n'est pas lu). Jamais d'install.
+    Renvoie le champ `vulnerabilities` du rapport, ou None (raison dans `limites`, repli sur la table)."""
+    restant = _temps_restant()
+    if restant < _DELAI_NPM_MIN:
+        _noter_limite(res, f"npm audit sauté pour {manifeste} : plus assez de temps dans le budget de 5 s, "
+                           "repli sur une liste de versions connues")
+        return None
+    paquet, lock = inv.lire(manifeste), inv.lire(verrou)
+    if not paquet or not lock:
+        _noter_limite(res, f"npm audit : {manifeste} ou {verrou} illisible, repli sur une liste de versions connues")
+        return None
+    with tempfile.TemporaryDirectory(prefix="audit-npm-") as dossier:
+        Path(dossier, "package.json").write_text(paquet, encoding="utf-8")
+        Path(dossier, "package-lock.json").write_text(lock, encoding="utf-8")
+        commande = [executable, "audit", "--json", "--package-lock-only", "--ignore-scripts"]
+        delai = min(DELAI_NPM, restant)
+        try:
+            fini = subprocess.run(commande, capture_output=True, text=True, timeout=delai, cwd=dossier, check=False)
+        except subprocess.TimeoutExpired:
+            _noter_limite(res, f"npm audit : délai de {delai:.1f} s dépassé pour {manifeste}, "
+                               "repli sur une liste de versions connues")
+            return None
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            _noter_limite(res, f"npm audit en erreur ({type(e).__name__}) : repli sur une liste de versions connues")
+            return None
+    try:
+        rapport = json.loads(fini.stdout or "")
+    except ValueError:
+        rapport = None
+    if not isinstance(rapport, dict) or "error" in rapport or not isinstance(rapport.get("vulnerabilities"), dict):
+        raison = "réseau ou registre indisponible" if isinstance(rapport, dict) and "error" in rapport else "rapport illisible"
+        _noter_limite(res, f"npm audit en erreur pour {manifeste} ({raison}) : repli sur une liste de versions connues")
+        return None
+    return rapport["vulnerabilities"]
+
+
+def _candidats_npm_audit(manifeste: str, verrou: str, vulnerabilites: dict, deps: list[_Dependance],
+                         res: ResultatScan) -> None:
+    """Un candidat par paquet vulnérable du rapport npm audit (format 2, npm 7 et plus)."""
+    directes = {d.nom: d for d in deps if d.manifeste == manifeste}
+    for nom in sorted(vulnerabilites):
+        vuln = vulnerabilites[nom]
+        if not isinstance(vuln, dict):
+            continue
+        gravite = str(vuln.get("severity") or "").lower()
+        if gravite not in ("critical", "high", "moderate", "low"):
+            continue
+        avis = [v for v in vuln.get("via") or [] if isinstance(v, dict)]
+        via_noms = [v for v in vuln.get("via") or [] if isinstance(v, str)]
+        titre_avis = str(avis[0].get("title") or "") if avis else ""
+        url = str(avis[0].get("url") or "") if avis else ""
+        ghsa = re.search(r"GHSA(?:-[0-9a-z]{4}){3}", url)
+        indice = f"npm audit : {nom} {vuln.get('range') or ''}".rstrip() + f", gravité {gravite}"
+        if titre_avis:
+            indice += f", {titre_avis}"
+        if ghsa:
+            indice += f" ({ghsa.group(0)})"
+        elif via_noms:
+            indice += f", via {', '.join(via_noms[:3])}"
+        dep = directes.get(nom)
+        if dep is not None and vuln.get("isDirect", True):
+            fichier, ligne, extrait = manifeste, dep.ligne, dep.extrait
+        else:
+            fichier, ligne, extrait = verrou, None, f"{nom} (dépendance indirecte, dans {_nom(verrou)})"
+            indice += " ; dépendance indirecte"
+        res.candidats.append(_candidat(
+            "sec.dependance-vulnerable", "Dépendance avec une vulnérabilité connue", fichier, ligne, extrait, indice,
+            "majeure" if gravite in ("critical", "high") else "mineure",
+            "Mettre à jour la dépendance vers une version corrigée (npm audit fix, sans --force, puis tests), "
+            "ou remplacer le paquet.",
+            "OWASP A06" + (f", {ghsa.group(0)}" if ghsa else ""),
+        ))
+
+
+def _regle_dependance_vulnerable(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.dependance-vulnerable : version minimale d'une dépendance (package.json, requirements*.txt) sous la
+    première version corrigée d'une table sûre ; npm audit à la place pour un package.json avec package-lock.json."""
+    deps = _dependances(inv, res)
+    paquets_json = _manifestes(inv, "package.json")
+    npm = shutil.which("npm") if paquets_json else None
+    audites: set[str] = set()
+    for manifeste in paquets_json:
+        verrou = _verrou_npm(inv, manifeste)
+        if not npm or not verrou:
+            _noter_limite(res, "npm audit absent ou sans package-lock.json : repli sur une liste de versions connues")
+            continue
+        vulnerabilites = _npm_audit(inv, manifeste, verrou, npm, res)
+        if vulnerabilites is not None:
+            audites.add(manifeste)
+            _candidats_npm_audit(manifeste, verrou, vulnerabilites, deps, res)
+    illisibles: dict[str, list[str]] = {}
+    for dep in deps:
+        if dep.manifeste in audites:
+            continue
+        cle = (dep.ecosysteme, dep.nom.lower() if dep.ecosysteme == "npm" else _nom_pypi(dep.nom))
+        if dep.ecosysteme == "npm":
+            if dep.version in _NON_FIGEES_NPM:
+                continue  # sec.version-non-figee
+            minimale = _version_minimale(dep.version)
+            if minimale is None:
+                illisibles.setdefault(dep.manifeste, []).append(dep.nom)
+                continue
+        else:
+            m = re.fullmatch(r"===?\s*([\w.\-+]+)", dep.version)
+            minimale = _version_minimale(m.group(1)) if m else None  # seules les versions figées (==) sont comparées
+            if minimale is None:
+                continue
+        if cle not in _VERSIONS_VULNERABLES:
+            continue
+        corrigee, avis = _VERSIONS_VULNERABLES[cle]
+        if minimale >= corrigee:
+            continue
+        version_corrigee = ".".join(map(str, corrigee))
+        res.candidats.append(_candidat(
+            "sec.dependance-vulnerable", "Dépendance avec une vulnérabilité connue", dep.manifeste, dep.ligne,
+            dep.extrait,
+            f"{dep.nom} {dep.version} : version minimale {'.'.join(map(str, minimale))} < {version_corrigee} ; {avis}",
+            "majeure",
+            f"Passer {dep.nom} à {version_corrigee} ou plus (puis relancer les tests) et vérifier les avis de sécurité "
+            "de la version choisie.",
+            "OWASP A06" + (f", {avis.split()[0]}" if avis.startswith("CVE-") else ""),
+        ))
+    for manifeste, noms in sorted(illisibles.items()):
+        _noter_limite(res, f"{manifeste} : {len(noms)} version(s) illisible(s) ignorée(s) ({', '.join(noms[:5])})")
+    methode = "npm audit + table" if audites else "table"
+    res.verifications.append(
+        f"dépendances aux versions vulnérables connues (table de {len(_VERSIONS_VULNERABLES)} paquets npm/PyPI, "
+        f"npm audit si package-lock.json) : {len(deps)} dépendances dans {len(set(d.manifeste for d in deps))} "
+        f"manifestes, {methode}"
+    )
+
+
+# --- sec.dependance-abandonnee -------------------------------------------------------------------
+
+# (écosystème, nom) -> remplaçant conseillé. Paquets marqués dépréciés sur leur registre ou abandonnés.
+_PAQUETS_ABANDONNES: dict[tuple[str, str], str] = {
+    ("npm", "request"): "fetch natif (Node 18+), undici, axios ou got",
+    ("npm", "request-promise"): "fetch natif (Node 18+), undici, axios ou got",
+    ("npm", "request-promise-native"): "fetch natif (Node 18+), undici, axios ou got",
+    ("npm", "node-uuid"): "uuid (ou crypto.randomUUID())",
+    ("npm", "jade"): "pug (nouveau nom de jade)",
+    ("npm", "coffee-script"): "coffeescript (sans tiret)",
+    ("npm", "tslint"): "typescript-eslint",
+    ("npm", "babel-eslint"): "@babel/eslint-parser",
+    ("npm", "node-sass"): "sass (Dart Sass)",
+    ("npm", "left-pad"): "String.prototype.padStart()",
+    ("pypi", "pycrypto"): "pycryptodome ou cryptography",
+}
+
+
+def _regle_dependance_abandonnee(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.dependance-abandonnee : paquet déprécié ou abandonné (request, node-uuid, tslint, pycrypto…),
+    qui ne reçoit plus de correctif de sécurité."""
+    deps = _dependances(inv, res)
+    for dep in deps:
+        cle = (dep.ecosysteme, dep.nom.lower() if dep.ecosysteme == "npm" else _nom_pypi(dep.nom))
+        remplacant = _PAQUETS_ABANDONNES.get(cle)
+        if remplacant is None:
+            continue
+        res.candidats.append(_candidat(
+            "sec.dependance-abandonnee", "Dépendance dépréciée ou abandonnée", dep.manifeste, dep.ligne, dep.extrait,
+            f"{dep.nom} est déprécié ou abandonné : plus de correctif de sécurité ; remplaçant : {remplacant}",
+            "mineure", f"Remplacer {dep.nom} par {remplacant}.", "OWASP A06", certain=True,
+        ))
+    res.verifications.append(
+        f"dépendances dépréciées ou abandonnées (liste de {len(_PAQUETS_ABANDONNES)} paquets : request, node-uuid, "
+        f"tslint, pycrypto…) : {len(deps)} dépendances examinées"
+    )
+
+
+# --- sec.version-non-figee -----------------------------------------------------------------------
+
+
+def _regle_version_non_figee(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.version-non-figee : version `*`, `latest`, `x` ou vide dans un package.json, ligne de requirements*.txt
+    sans contrainte de version : la prochaine installation peut tirer n'importe quelle version."""
+    deps = _dependances(inv, res)
+    for dep in deps:
+        if dep.ecosysteme == "npm":
+            if dep.version not in _NON_FIGEES_NPM:
+                continue
+            indice = f"{dep.nom} : version « {dep.version} »" if dep.version else f"{dep.nom} : version vide"
+            correction = f"Fixer une plage (\"{dep.nom}\": \"^x.y.z\") et commiter le package-lock.json."
+        else:
+            if dep.version:
+                continue
+            indice = f"{dep.nom} sans contrainte de version"
+            correction = f"Figer la version ({dep.nom}==x.y.z), ou générer les versions avec pip-compile / pip freeze."
+        res.candidats.append(_candidat(
+            "sec.version-non-figee", "Version de dépendance non figée", dep.manifeste, dep.ligne, dep.extrait,
+            indice + " : n'importe quelle version, y compris compromise ou incompatible, peut être installée",
+            "mineure", correction, "OWASP A06 / A08", certain=True,
+        ))
+    res.verifications.append(
+        "versions de dépendances non figées (*, latest, x ou vide dans package.json ; ligne de requirements*.txt "
+        f"sans contrainte) : {len(deps)} dépendances examinées"
+    )
+
+
 # --- Registre et point d'entrée ----------------------------------------------------------------
 
 Regle = Callable[[Inventaire, ResultatScan], None]
@@ -1885,12 +2343,18 @@ REGLES: list[tuple[str, Regle]] = [
     ("sec.cookie-sans-httponly", _regle_cookie_sans_httponly),
     ("sec.docker-root", _regle_docker_root),
     ("sec.debug-actif", _regle_debug_actif),
+    ("sec.hash-faible", _regle_hash_faible),
+    ("sec.dependance-vulnerable", _regle_dependance_vulnerable),
+    ("sec.dependance-abandonnee", _regle_dependance_abandonnee),
+    ("sec.version-non-figee", _regle_version_non_figee),
 ]
 
 
 def trouver_candidats(inv: Inventaire) -> ResultatScan:
     """Déterministe, sans LLM, < 5 s. Ne lève jamais d'exception : une règle en erreur est notée dans
     `limites` et ses résultats partiels sont annulés."""
+    global _debut_scan
+    _debut_scan = time.monotonic()  # budget de temps partagé avec npm audit
     res = ResultatScan(candidats=[], verifications=[], limites=[])
     for regle, fonction in REGLES:
         nb_candidats, nb_verifications = len(res.candidats), len(res.verifications)

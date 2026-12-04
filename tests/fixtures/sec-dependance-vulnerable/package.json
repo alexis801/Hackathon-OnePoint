@@ -1,0 +1,16 @@
+{
+  "name": "sec-dependance-vulnerable",
+  "version": "1.0.0",
+  "dependencies": {
+    "express": "^4.16.0",
+    "lodash": "4.17.21",
+    "minimist": "~1.2.5",
+    "axios": ">=0.21.1",
+    "moment": "2.29.4",
+    "outil-interne": "github:exemple/outil-interne"
+  },
+  "devDependencies": {
+    "jquery": "3.4.1",
+    "handlebars": "^4.7.7"
+  }
+}

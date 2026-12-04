@@ -1,0 +1,2 @@
+pytest
+black==24.4.2
