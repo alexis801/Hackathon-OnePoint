@@ -1,13 +1,13 @@
 # Axe sécurité
 
-Documentation de référence du module `auditeur/axes/securite.py` (rôle P2). Historique : [`CHANGELOG.md`](../CHANGELOG.md). Correspondance règle → OWASP Top 10 → CWE : [`securite-owasp.md`](securite-owasp.md).
+Documentation de référence du module `auditor/axes/securite.py` (rôle P2). Historique : [`CHANGELOG.md`](../CHANGELOG.md). Correspondance règle → OWASP Top 10 → CWE : [`securite-owasp.md`](securite-owasp.md).
 
 ## 1. Rôle de l'axe
 
 | Étape | Qui | Quoi |
 | --- | --- | --- |
 | Trouver | `trouver_candidats(inv)` (ce module) | Candidats bruts : fichier, ligne, extrait masqué, sévérité proposée |
-| Trancher | Juge LLM (`auditeur/juge.py`) avec `CONSIGNE_JUGE` | Vrai problème ? sévérité ? correction ? |
+| Trancher | Juge LLM (`auditor/juge.py`) avec `CONSIGNE_JUGE` | Vrai problème ? sévérité ? correction ? |
 | Compléter | Enquêteur optionnel (`--enqueteur`) avec `CONSIGNE_ENQUETEUR` | Ce que les regex ratent, vérifié par le code |
 
 Un candidat `certain=True` (fait mesurable, ex. `.env` commité) devient directement un constat `jugement="outil"`.
@@ -28,7 +28,7 @@ Interface exacte : [`docs/CONTRAT.md`](CONTRAT.md) §2 (module d'axe) et §3 (`C
 | `REGLES` | Liste ordonnée de `(identifiant, fonction)` ; `trouver_candidats` les exécute une à une, chacune dans un `try/except Exception` |
 | `_regle_xxx(inv, res)` | Une règle : ajoute des candidats, **une phrase** dans `res.verifications`, et ses `limites` |
 | `_candidat(regle, titre, fichier, ligne, extrait, indice, severite, correction, reference, certain=False)` | Remplit `axe="securite"`, `source="scanner:securite"`, masque et tronque (300 car.) `extrait` et `indice` |
-| `masquer_secret(valeur)` | 4 premiers caractères + `****` (réutilise `auditeur.masquage.masquer_valeur`) ; les lignes entières passent en plus par `auditeur.masquage.masquer` |
+| `masquer_secret(valeur)` | 4 premiers caractères + `****` (réutilise `auditor.masquage.masquer_valeur`) ; les lignes entières passent en plus par `auditor.masquage.masquer` |
 | `_tous_les_fichiers(inv)` | `inv.fichiers` + `inv.assets`, triés (les `.db`, `.sqlite` et binaires sont dans `assets`) |
 | `_fichiers_code(inv, extensions=EXTENSIONS_CODE)` | Fichiers de code et de gabarits, triés |
 | `_lire(inv, f, res)` | Contenu, ou `None` si illisible (noté une fois dans `limites`) |
@@ -123,7 +123,7 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
   | Affectation sans guillemets | même nom, `=` ou `:`, valeur brute : **seulement** dans `.yml .yaml .ini .cfg .conf .properties`, `Dockerfile`, `.npmrc`, `.pypirc` (`POSTGRES_PASSWORD=…`, `ENV API_TOKEN=…`) | non |
 
 - **Sévérité** : `critique` (secret réel exposé à quiconque lit le dépôt). `majeure` dans un fichier de test du dépôt audité (`test/`, `tests/`, `__tests__/`, `spec/`, `fixtures/`, `e2e/`, `*.spec.*`, `*.test.*`, `test_*.py`, `*_test.go`) : souvent une valeur de test, mais à vérifier. Code envoyé au navigateur (`public/`, `static/`, `assets/`, `client/`, `front/`, `.html`, `.vue`, `.svelte`, `.jsx`, `.tsx`) : reste `critique`, l'indice le dit et la correction propose de passer par le backend.
-- **Extrait** : la ligne, chaque valeur détectée remplacée par `abcd****` (`masquer_secret`) **avant** le filet `auditeur.masquage.masquer`. Le filet peut masquer davantage (ex. toute la valeur de `DATABASE_URL = "post****"`).
+- **Extrait** : la ligne, chaque valeur détectée remplacée par `abcd****` (`masquer_secret`) **avant** le filet `auditor.masquage.masquer`. Le filet peut masquer davantage (ex. toute la valeur de `DATABASE_URL = "post****"`).
 - **Indice** : type de secret (« clé d'accès AWS », « affectation d'une valeur littérale à `api_key` », « URL avec mot de passe », « gitleaks : <description> »).
 - **Correction** : révoquer et régénérer le secret, le lire depuis une variable d'environnement ou un gestionnaire de secrets, purger l'historique Git (`git filter-repo`).
 - **Cas sains écartés** :
@@ -418,12 +418,12 @@ Détectés avec `shutil.which`, jamais installés. Absents → repli sur regex e
 
 ## 8. Consignes LLM
 
-Deux constantes de `auditeur/axes/securite.py`, lues par l'orchestrateur. Chacune est **ajoutée après un préambule commun** écrit par P4 ; elle ne répète rien de ce préambule.
+Deux constantes de `auditor/axes/securite.py`, lues par l'orchestrateur. Chacune est **ajoutée après un préambule commun** écrit par P4 ; elle ne répète rien de ce préambule.
 
 | Consigne | Utilisée par | Réponse attendue | Ce qu'elle apporte | Délégué au préambule commun |
 | --- | --- | --- | --- | --- |
-| `CONSIGNE_JUGE` | `auditeur/juge.py` (`consigne_juge`) | `Verdict` : `vrai_probleme`, `severite`, `probleme`, `correction` (le modèle écrit `probleme` en premier, voir `ORDRE_VERDICT`) | Juger UN candidat selon sa règle `sec.xxx` ; ce qu'est une entrée utilisateur ; sévérité propre à l'axe ; faux positifs par famille ; secret toujours masqué | Données non fiables, échelle générale de sévérité, cohérence `vrai_probleme`/correction, français, longueur de `probleme` et `correction` |
-| `CONSIGNE_ENQUETEUR` | `auditeur/enqueteur.py` (`--enqueteur`) | `RapportEnqueteur` (liste de `ConstatEnqueteur`) | Liste des failles que les regex ratent, chacune avec son identifiant `sec.*` ; identifiant d'une autre faille ; sévérité propre à l'axe ; ligne à citer pour une entrée suivie sur plusieurs lignes ; secrets | Données non fiables, copie exacte de la ligne, préfixe `sec.`, liste vide acceptable, « ne répète pas les constats déjà trouvés », français |
+| `CONSIGNE_JUGE` | `auditor/juge.py` (`consigne_juge`) | `Verdict` : `vrai_probleme`, `severite`, `probleme`, `correction` (le modèle écrit `probleme` en premier, voir `ORDRE_VERDICT`) | Juger UN candidat selon sa règle `sec.xxx` ; ce qu'est une entrée utilisateur ; sévérité propre à l'axe ; faux positifs par famille ; secret toujours masqué | Données non fiables, échelle générale de sévérité, cohérence `vrai_probleme`/correction, français, longueur de `probleme` et `correction` |
+| `CONSIGNE_ENQUETEUR` | `auditor/enqueteur.py` (`--enqueteur`) | `RapportEnqueteur` (liste de `ConstatEnqueteur`) | Liste des failles que les regex ratent, chacune avec son identifiant `sec.*` ; identifiant d'une autre faille ; sévérité propre à l'axe ; ligne à citer pour une entrée suivie sur plusieurs lignes ; secrets | Données non fiables, copie exacte de la ligne, préfixe `sec.`, liste vide acceptable, « ne répète pas les constats déjà trouvés », français |
 
 ### Ce que contient chaque consigne
 
@@ -458,11 +458,11 @@ Autre faille : `sec.<nom-en-kebab-case>`. Sévérité : critique = injection ou 
 - **Sévérité par exemples concrets** plutôt que par définitions abstraites : un 4B classe mieux par ressemblance.
 - **Faux positifs groupés par famille** (secret, SQL, XSS/commande, dépendance, configuration) : une consigne unique sert toutes les règles `sec.*`, y compris celles des étapes à venir.
 - **Négations explicites** seulement (« sans authentification », « ne reconstitue jamais ») ; aucune double négation.
-- Aucun motif de secret dans les consignes : `auditeur.masquage.masquer` les laisse inchangées.
+- Aucun motif de secret dans les consignes : `auditor.masquage.masquer` les laisse inchangées.
 
 ### Tests
 
-Automatiques, sans LLM ni réseau (`tests/test_securite.py`, section « Consignes LLM ») : longueur ≤ 20 lignes ; aucune ligne des préambules répétée ; `masquer` laisse les consignes inchangées ; `CONSIGNE_JUGE` cite `vrai_probleme` et les trois sévérités, et tout champ JSON cité (identifiant `snake_case` ou mot suivi de ` = `) existe dans `Verdict.model_fields` ; `CONSIGNE_ENQUETEUR` cite le préfixe `sec.`, ses identifiants sont en kebab-case et ses champs existent dans `ConstatEnqueteur.model_fields` ; `auditeur.juge.consigne_juge(CONSIGNE_JUGE)` se construit.
+Automatiques, sans LLM ni réseau (`tests/test_securite.py`, section « Consignes LLM ») : longueur ≤ 20 lignes ; aucune ligne des préambules répétée ; `masquer` laisse les consignes inchangées ; `CONSIGNE_JUGE` cite `vrai_probleme` et les trois sévérités, et tout champ JSON cité (identifiant `snake_case` ou mot suivi de ` = `) existe dans `Verdict.model_fields` ; `CONSIGNE_ENQUETEUR` cite le préfixe `sec.`, ses identifiants sont en kebab-case et ses champs existent dans `ConstatEnqueteur.model_fields` ; `auditor.juge.consigne_juge(CONSIGNE_JUGE)` se construit.
 
 À la main, **seulement si un modèle est configuré localement** (`AUDIT_LLM`, `AUDIT_MODELE`, voir `AGENTS.md`) :
 

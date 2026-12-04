@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from auditeur.axes import securite
-from auditeur.contrat import Inventaire, ResultatScan
+from auditor.axes import securite
+from auditor.contrat import Inventaire, ResultatScan
 
 RACINE = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -82,14 +82,14 @@ def test_consigne_courte(nom):
 
 @pytest.mark.parametrize("nom", CONSIGNES)
 def test_consigne_sans_motif_de_secret(nom):
-    from auditeur.masquage import masquer
+    from auditor.masquage import masquer
 
     assert masquer(CONSIGNES[nom]) == CONSIGNES[nom]
 
 
 @pytest.mark.parametrize("nom", CONSIGNES)
 def test_consigne_ne_repete_pas_le_preambule(nom):
-    from auditeur import enqueteur, juge
+    from auditor import enqueteur, juge
 
     preambules = juge.PREAMBULE + "\n" + enqueteur.PREAMBULE.format(prefixe="sec")
     for ligne in preambules.splitlines():
@@ -98,7 +98,7 @@ def test_consigne_ne_repete_pas_le_preambule(nom):
 
 
 def test_consigne_juge_cite_les_champs_du_verdict():
-    from auditeur.contrat import Verdict
+    from auditor.contrat import Verdict
 
     consigne = securite.CONSIGNE_JUGE
     assert "vrai_probleme" in consigne
@@ -110,7 +110,7 @@ def test_consigne_juge_cite_les_champs_du_verdict():
 
 
 def test_consigne_juge_se_construit():
-    from auditeur import juge
+    from auditor import juge
 
     complete = juge.consigne_juge(securite.CONSIGNE_JUGE)
     assert complete.startswith(juge.PREAMBULE)
@@ -118,7 +118,7 @@ def test_consigne_juge_se_construit():
 
 
 def test_consigne_enqueteur_cite_le_prefixe_et_les_champs():
-    from auditeur.contrat import ConstatEnqueteur
+    from auditor.contrat import ConstatEnqueteur
 
     consigne = securite.CONSIGNE_ENQUETEUR
     assert "sec." in consigne
@@ -411,7 +411,7 @@ def test_secret_en_dur_extrait_masque():
         c = trouves[cle]
         assert valeur not in c.extrait and valeur not in c.indice
         if cle == ("src/db.py", 4):
-            # URL affectée à DATABASE_URL : le filet auditeur.masquage masque toute la valeur.
+            # URL affectée à DATABASE_URL : le filet auditor.masquage masque toute la valeur.
             assert c.extrait == 'DATABASE_URL = "post****"'
         else:
             assert valeur[:4] + "****" in c.extrait, c.extrait

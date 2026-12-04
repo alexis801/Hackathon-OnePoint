@@ -1,6 +1,6 @@
 """Client LLM unique utilisé par tout le projet (CONTRAT §4).
 
-    from auditeur.llm import demander, ErreurLLM
+    from auditor.llm import demander, ErreurLLM
     verdict = demander(CONSIGNE, message, Verdict)
 
 Le backend se choisit par AUDIT_LLM (claude-cli | codex-cli | gemini-api | ollama | aucun).
@@ -16,9 +16,9 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from auditeur.llm.backends import BACKENDS, Backend, ErreurLLM, ErreurTransitoire
-from auditeur.llm.config import RACINE_OUTIL, Config, charger_local_env, lire_config
-from auditeur.trace import trace
+from auditor.llm.backends import BACKENDS, Backend, ErreurLLM, ErreurTransitoire
+from auditor.llm.config import RACINE_OUTIL, Config, charger_local_env, lire_config
+from auditor.trace import trace
 
 __all__ = ["demander", "ErreurLLM", "configurer", "config", "Config", "charger_local_env"]
 

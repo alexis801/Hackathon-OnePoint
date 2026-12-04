@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from auditeur.contrat import AXES, SEVERITES, Constat
-from auditeur.masquage import masquer
+from auditor.contrat import AXES, SEVERITES, Constat
+from auditor.masquage import masquer
 
 PREFIXES_ID = {"accessibilite": "A11Y", "securite": "SEC", "greenit": "GREEN"}
 NOMS_AXES = {"accessibilite": "Accessibilité", "securite": "Sécurité", "greenit": "Green IT"}

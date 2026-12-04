@@ -122,7 +122,7 @@ Dans cet ordre :
 
 ### P1 · Accessibilité · P2 · Sécurité · P3 · Green IT
 
-Chacun dans `auditeur/axes/<axe>.py`, selon l'interface de la section 2 du contrat. **Jusqu'à 11h30, codez contre `contrat.py` et testez votre `trouver_candidats()` seul**, avec un petit script ou `pytest` sur `tests/fixtures/`. Il n'est pas nécessaire d'attendre l'orchestrateur.
+Chacun dans `auditor/axes/<axe>.py`, selon l'interface de la section 2 du contrat. **Jusqu'à 11h30, codez contre `contrat.py` et testez votre `trouver_candidats()` seul**, avec un petit script ou `pytest` sur `tests/fixtures/`. Il n'est pas nécessaire d'attendre l'orchestrateur.
 
 Règles par ordre de priorité (les 3 premières avant 12h15) :
 

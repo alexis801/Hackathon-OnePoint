@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from auditeur.axes import greenit
-from auditeur.contrat import Candidat, Inventaire, ResultatScan
+from auditor.axes import greenit
+from auditor.contrat import Candidat, Inventaire, ResultatScan
 
 FIXTURES = Path(__file__).parent / "fixtures"
 Ko = 1024

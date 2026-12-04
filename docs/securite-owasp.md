@@ -1,6 +1,6 @@
 # Axe sécurité · correspondance OWASP et CWE
 
-Pour chaque règle de `auditeur/axes/securite.py`, la catégorie de l'[OWASP Top 10 2021](https://owasp.org/Top10/) et la faiblesse [CWE](https://cwe.mitre.org/) visées. Le champ `reference` des candidats reprend ces codes. Le détail de chaque règle (motifs, sévérité, faux positifs, limites) est dans [`securite.md`](securite.md) §6 et §7.
+Pour chaque règle de `auditor/axes/securite.py`, la catégorie de l'[OWASP Top 10 2021](https://owasp.org/Top10/) et la faiblesse [CWE](https://cwe.mitre.org/) visées. Le champ `reference` des candidats reprend ces codes. Le détail de chaque règle (motifs, sévérité, faux positifs, limites) est dans [`securite.md`](securite.md) §6 et §7.
 
 | Règle | OWASP Top 10 2021 | CWE |
 | --- | --- | --- |

@@ -8,11 +8,11 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-from auditeur import llm
-from auditeur.contrat import Candidat, Constat, Emplacement, Verdict
-from auditeur.inventaire import Inventaire
-from auditeur.masquage import masquer
-from auditeur.trace import trace
+from auditor import llm
+from auditor.contrat import Candidat, Constat, Emplacement, Verdict
+from auditor.inventaire import Inventaire
+from auditor.masquage import masquer
+from auditor.trace import trace
 
 # Préambule commun, court (pensé pour qwen3.5:4b). La consigne de l'axe vient après.
 PREAMBULE = """Tu es un auditeur de code. Tu juges UN signalement fait par un outil automatique.

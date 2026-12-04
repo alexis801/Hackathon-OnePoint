@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from auditeur.llm.config import Config
+from auditor.llm.config import Config
 
 DELAI_CLI = 180
 DELAI_API = 180

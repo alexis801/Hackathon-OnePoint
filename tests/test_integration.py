@@ -11,13 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from auditeur import llm, orchestrateur, verification
-from auditeur.contrat import Candidat, Constat, Emplacement, ResultatScan, Verdict
-from auditeur.inventaire import Inventaire
-from auditeur.llm.backends import Backend, ErreurLLM, ErreurTransitoire, schema_strict
-from auditeur.llm.config import Config
-from auditeur.masquage import masquer
-from auditeur.rapport import numeroter
+from auditor import llm, orchestrateur, verification
+from auditor.contrat import Candidat, Constat, Emplacement, ResultatScan, Verdict
+from auditor.inventaire import Inventaire
+from auditor.llm.backends import Backend, ErreurLLM, ErreurTransitoire, schema_strict
+from auditor.llm.config import Config
+from auditor.masquage import masquer
+from auditor.rapport import numeroter
 
 MINI = Path(__file__).parent / "fixtures" / "p4-mini"
 
@@ -54,7 +54,7 @@ def verdict_json(vrai=True, severite="majeure") -> str:
 
 
 def faux_axe(axe: str, candidats: list[Candidat], **attributs):
-    m = types.ModuleType(f"auditeur.axes.{axe}")
+    m = types.ModuleType(f"auditor.axes.{axe}")
     m.AXE = axe
     m.trouver_candidats = lambda inv: ResultatScan(candidats=candidats, verifications=[f"test {axe}"])
     m.CONSIGNE_JUGE = f"Consigne {axe}"

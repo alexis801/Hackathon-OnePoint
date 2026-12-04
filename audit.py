@@ -17,8 +17,8 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent
 sys.path.insert(0, str(RACINE))
 
-from auditeur.contrat import AXES  # noqa: E402
-from auditeur.llm.config import charger_local_env  # noqa: E402
+from auditor.contrat import AXES  # noqa: E402
+from auditor.llm.config import charger_local_env  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error("on n'audite pas l'outil lui-même")
 
     charger_local_env()
-    from auditeur.orchestrateur import auditer  # après local.env
+    from auditor.orchestrateur import auditer  # après local.env
 
     try:
         auditer(depot, axes, args.enqueteur, args.paralleles, args.sortie, cache=not args.sans_cache)
