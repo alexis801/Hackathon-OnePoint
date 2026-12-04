@@ -1,6 +1,6 @@
 """Axe accessibilité (P1) : trouve les candidats WCAG 2.2 / RGAA 4.1 d'un dépôt, sans les juger.
 
-Mise au format du contrat (docs/CONTRAT.md §2) du travail de P1 dans agents/accessibility/ :
+Mise au format du contrat (docs/CONTRAT.md §2) du travail de P1 (ancien agents/accessibility/, dans l'historique Git) :
 - les périmètres de ses agents « structure » et « interactions » deviennent des règles déterministes
   (html.parser + regex) et les consignes CONSIGNE_JUGE / CONSIGNE_ENQUETEUR ;
 - les correspondances de son agent « conformité » deviennent le champ `reference` de chaque règle.
