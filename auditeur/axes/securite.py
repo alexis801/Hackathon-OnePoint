@@ -13,8 +13,16 @@ Documentation de référence : docs/securite.md.
 from __future__ import annotations
 
 import fnmatch
-from pathlib import PurePosixPath
-from typing import Callable, Iterator
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from bisect import bisect_right
+from itertools import accumulate
+from pathlib import Path, PurePosixPath
+from typing import Callable, Iterator, NamedTuple
 
 from auditeur.contrat import Axe, Candidat, Inventaire, ResultatScan
 from auditeur.masquage import masquer, masquer_valeur
@@ -274,6 +282,339 @@ def _regle_env_hors_gitignore(inv: Inventaire, res: ResultatScan) -> None:
     ))
 
 
+# --- sec.secret-en-dur -------------------------------------------------------------------------
+
+# Fichiers texte examinés : code, gabarits, configuration. Exclus : .env* (sec.fichier-sensible),
+# documentation (.md, .txt…), lockfiles, dossiers de traduction (libellés « Mot de passe »).
+_EXT_SECRETS = set(EXTENSIONS_CODE) | {
+    ".json", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".xml",
+    ".sh", ".bash", ".zsh", ".ps1", ".tf", ".tfvars", ".gradle", ".kts", ".swift", ".scala", ".rs",
+    ".c", ".cc", ".cpp", ".h", ".sql",
+}
+_NOMS_SECRETS = {"dockerfile", "containerfile", "makefile", "procfile", "jenkinsfile", ".npmrc", ".pypirc"}
+_FICHIERS_VERROU = {
+    "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "composer.lock",
+    "poetry.lock", "pipfile.lock", "gemfile.lock", "cargo.lock",
+}
+_DOSSIERS_I18N = {"locale", "locales", "i18n", "l10n", "lang", "langs", "translations"}
+# Fichiers de configuration où une valeur sans guillemets est littérale (`password: abc`, `ENV TOKEN=abc`).
+_EXT_SANS_GUILLEMETS = {".yml", ".yaml", ".ini", ".cfg", ".conf", ".properties"}
+_DOSSIERS_TEST = {"test", "tests", "__tests__", "spec", "specs", "__mocks__", "fixture", "fixtures", "e2e", "cypress", "testdata"}
+_DOSSIERS_FRONT = {"public", "static", "assets", "www", "wwwroot", "client", "front", "frontend", "browser"}
+_EXT_FRONT = {".html", ".htm", ".vue", ".svelte", ".jsx", ".tsx"}
+
+# Jetons au format sans ambiguïté : (motif, type de secret pour l'indice et le titre).
+_JETONS_SECRETS = [
+    (re.compile(r"(?<![A-Za-z0-9])((?:AKIA|ASIA)[0-9A-Z]{16})(?![A-Za-z0-9])"), "clé d'accès AWS"),
+    (re.compile(r"(?<![A-Za-z0-9])([rs]k_live_[0-9A-Za-z]{16,})"), "clé secrète Stripe (live)"),
+    (re.compile(r"(?<![A-Za-z0-9])(gh[pousr]_[0-9A-Za-z]{36,})"), "jeton GitHub"),
+    (re.compile(r"(?<![A-Za-z0-9])(github_pat_[0-9A-Za-z_]{22,})"), "jeton GitHub (fine-grained)"),
+    (re.compile(r"(?<![A-Za-z0-9])(xox[baprs]-[0-9A-Za-z-]{10,})"), "jeton Slack"),
+    (re.compile(r"(?<![A-Za-z0-9])(AIza[0-9A-Za-z_\-]{35})"), "clé d'API Google"),
+]
+# Préfiltre : une ligne sans aucun de ces fragments (en minuscules) ne peut correspondre à aucun motif
+# ci-dessous. Cherché sur le texte entier passé en minuscules : 5 fois plus rapide qu'un motif re.I par ligne.
+_INDICES_SECRETS = re.compile(r"pass|pwd|secret|token|key|akia|asia|k_live_|gh[pousr]_|github_pat|xox|aiza|://")
+_CLE_PRIVEE_PEM = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")
+_URL_IDENTIFIANTS = re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s:/@\"'`]+:([^\s@/\"'`]+)@", re.I)
+
+_MOTS_SECRETS = (
+    r"(?:password|passwd|pwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key|client[_\-]?secret)"
+)
+_NOM_SECRET = r"(?<![\w$.\-])(?P<nom>[\w$.\-]{0,40}?" + _MOTS_SECRETS + r"[\w$\-]{0,40})"
+# password = "…", 'api_key' => '…', apiKey: "…", token := "…", password: str = "…", config["secret"] = "…"
+_AFFECTATION_LITTERALE = re.compile(
+    _NOM_SECRET + r"[\"'\]]{0,2}(?:\s*:\s*[A-Za-z_][\w.\[\]]*)?\s*(?:===?|=>|:=|=|:)\s*(?:[rbuRBU]{1,2})?"
+    r"(?P<q>[\"'`])(?P<val>[^\"'`\n]{0,500})(?P=q)",
+    re.I,
+)
+# define('DB_PASSWORD', '…') en PHP
+_DEFINE_PHP = re.compile(
+    r"\bdefine\(\s*[\"'](?P<nom>[\w.\-]*" + _MOTS_SECRETS + r"[\w.\-]*)[\"']\s*,\s*"
+    r"(?P<q>[\"'])(?P<val>[^\"'\n]{0,500})(?P=q)",
+    re.I,
+)
+# password: abc / POSTGRES_PASSWORD=abc : seulement dans les fichiers de configuration
+_AFFECTATION_BRUTE = re.compile(_NOM_SECRET + r"[\"']?\s*[:=]\s*(?P<val>[^\s\"'`#;,]+)", re.I)
+
+# Un mot de ce type dans le nom => libellé, métadonnée ou référence, pas un secret (`passwordMinLength`, `token_url`).
+_MOTS_NOM_ANODINS = {
+    "label", "placeholder", "hint", "message", "msg", "error", "err", "title", "text", "field", "input",
+    "url", "uri", "endpoint", "path", "file", "filename", "name", "type", "length", "len", "min", "max",
+    "regex", "pattern", "policy", "header", "param", "expiry", "expires", "expiration", "ttl", "timeout",
+    "count", "env", "var", "prompt", "description", "desc", "route", "format", "id", "show", "hide",
+    "toggle", "visible", "visibility", "validation", "rule", "rules", "strength", "selector", "forgot",
+}
+_VALEURS_EXEMPLE = {
+    "changeme", "changeit", "password", "passwd", "motdepasse", "secret", "token", "apikey", "api_key",
+    "test", "tests", "testing", "example", "exemple", "sample", "dummy", "placeholder", "todo", "fixme",
+    "none", "null", "nil", "undefined", "true", "false", "required", "optional", "string", "hidden",
+    "redacted", "bearer", "basic",
+}
+_FRAGMENTS_EXEMPLE = (
+    "example", "exemple", "dummy", "placeholder", "changeme", "change_me", "change-me", "your-", "your_",
+    "yourapi", "votre", "xxx", "***", "...", "•", "<", ">", "${", "{{", "{%", "%(", "#{", "%s",
+    "process.env", "environ", "getenv", "redacted", "replace_me", "replace-me",
+)
+_PREFIXES_REFERENCE = ("$", "!", "&", "*", "|", "@", "/", "./", "~/")
+
+_CORRECTION_SECRET = (
+    "Révoquer et régénérer ce secret (il reste dans l'historique Git), le lire depuis une variable "
+    "d'environnement ou un gestionnaire de secrets (process.env.X, os.environ[\"X\"]), puis purger "
+    "l'historique (git filter-repo)."
+)
+_CORRECTION_FRONT = (
+    " Ce code est envoyé au navigateur : faire passer les appels qui ont besoin du secret par le backend."
+)
+DELAI_GITLEAKS = 4  # secondes : le scanner entier doit rester sous 5 s
+
+
+class _Detection(NamedTuple):
+    debut: int  # position de la valeur secrète dans la ligne
+    fin: int
+    indice: str  # type de secret : « clé d'accès AWS », « affectation … à `api_key` »
+    titre: str
+    certain: bool
+
+
+def _est_fichier_secrets(fichier: str) -> bool:
+    chemin = PurePosixPath(fichier)
+    nom = chemin.name.lower()
+    if _est_fichier_env(nom) or nom in _FICHIERS_VERROU:
+        return False
+    if any(d.lower() in _DOSSIERS_I18N for d in chemin.parts[:-1]):
+        return False
+    return (
+        chemin.suffix.lower() in _EXT_SECRETS
+        or nom in _NOMS_SECRETS
+        or nom.startswith("dockerfile.")
+        or nom.endswith(".dockerfile")
+    )
+
+
+def _sans_guillemets_autorise(fichier: str) -> bool:
+    nom = _nom(fichier).lower()
+    return (
+        PurePosixPath(nom).suffix in _EXT_SANS_GUILLEMETS
+        or nom in _NOMS_SECRETS
+        or nom.startswith("dockerfile")
+        or nom.endswith(".dockerfile")
+    )
+
+
+def _est_fichier_test(fichier: str) -> bool:
+    chemin = PurePosixPath(fichier)
+    nom = chemin.name
+    return (
+        any(d.lower() in _DOSSIERS_TEST for d in chemin.parts[:-1])
+        or re.search(r"\.(?:spec|test)\.[A-Za-z0-9]+$", nom) is not None
+        or re.fullmatch(r"test_.*\.py|.*_test\.(?:py|go)|.*Tests?\.(?:java|kt|cs)", nom) is not None
+    )
+
+
+def _est_fichier_front(fichier: str) -> bool:
+    chemin = PurePosixPath(fichier)
+    return chemin.suffix.lower() in _EXT_FRONT or any(d.lower() in _DOSSIERS_FRONT for d in chemin.parts[:-1])
+
+
+def _nom_anodin(nom: str) -> bool:
+    """`passwordMinLength`, `token_url`, `secret_name` : le nom désigne une métadonnée, pas le secret."""
+    mots = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", nom)
+    return any(m.lower() in _MOTS_NOM_ANODINS for m in mots)
+
+
+def _valeur_factice(valeur: str, nom: str = "") -> bool:
+    """Valeur d'exemple, référence à l'environnement, libellé ou valeur déjà masquée : pas un secret."""
+    v = valeur.strip()
+    bas = v.lower()
+    return (
+        len(v) < 6
+        or any(c.isspace() for c in v)  # libellé (« Mot de passe »)
+        or "\\" in v  # expression régulière ou échappement : _TOKEN_RE = r"[A-Z]\w*"
+        or bas in _VALEURS_EXEMPLE
+        or bas == nom.lower()
+        or any(f in bas for f in _FRAGMENTS_EXEMPLE)
+        or v.startswith(_PREFIXES_REFERENCE)
+        or re.match(r"[a-z][a-z0-9+.\-]*://", bas) is not None  # URL (mots de passe d'URL : motif dédié)
+        or re.fullmatch(r"(.)\1*", v) is not None  # aaaaaa
+        or re.match(r"#[0-9a-f]{3,8}\b", bas) is not None  # couleur : Token: "#dddddd"
+        or re.fullmatch(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+", v) is not None  # nom de variable : DB_PASSWORD
+        or re.fullmatch(r"[a-z_]+(?:\.[a-z_]+)+", v) is not None  # clé i18n : auth.password
+    )
+
+
+def _lignes_suspectes(texte: str) -> list[int]:
+    """Index (0-based, dans texte.splitlines()) des lignes qui contiennent un fragment de _INDICES_SECRETS."""
+    bas = texte.lower()
+    lignes = texte.splitlines(keepends=True)
+    if len(bas) != len(texte):  # rare : une minuscule change de longueur (« İ ») ; repli ligne à ligne
+        return [i for i, l in enumerate(lignes) if _INDICES_SECRETS.search(l.lower())]
+    debuts = list(accumulate(map(len, lignes)))  # debuts[i] = fin de la ligne i
+    return sorted({bisect_right(debuts, m.start()) for m in _INDICES_SECRETS.finditer(bas)})
+
+
+def _detections(ligne: str, sans_guillemets: bool) -> list[_Detection]:
+    """Valeurs secrètes de la ligne, par ordre de priorité (jetons, clé privée, URL, affectations)."""
+    trouvees: list[_Detection] = []
+    for motif, nature in _JETONS_SECRETS:
+        for m in motif.finditer(ligne):
+            jeton = m.group(1)
+            if "example" in jeton.lower() or "xxxx" in jeton.lower():
+                continue  # ex. AKIAIOSFODNN7EXAMPLE, exemple officiel de la documentation AWS
+            trouvees.append(_Detection(m.start(1), m.end(1), nature, f"{nature[0].upper()}{nature[1:]} en dur", True))
+    for m in _CLE_PRIVEE_PEM.finditer(ligne):
+        fin = ligne.find("-----END", m.end())
+        fin = len(ligne) if fin == -1 else fin
+        if any(f in ligne[m.end():fin].lower() for f in ("***", "...", "xxx", "example", "exemple", "<")):
+            continue  # clé d'exemple ou déjà masquée
+        trouvees.append(_Detection(m.end(), fin, "clé privée (en-tête PEM)", "Clé privée en dur", True))
+    for m in _URL_IDENTIFIANTS.finditer(ligne):
+        if not _valeur_factice(m.group(1)):
+            trouvees.append(_Detection(
+                m.start(1), m.end(1), "URL avec mot de passe (schéma://utilisateur:****@hôte)",
+                "Mot de passe en dur dans une URL de connexion", False,
+            ))
+    motifs = [_AFFECTATION_LITTERALE, _DEFINE_PHP] + ([_AFFECTATION_BRUTE] if sans_guillemets else [])
+    for motif in motifs:
+        for m in motif.finditer(ligne):
+            nom, valeur = m.group("nom"), m.group("val")
+            if _nom_anodin(nom) or _valeur_factice(valeur, nom):
+                continue
+            mot_de_passe = re.search(r"pass|pwd", nom, re.I) is not None
+            trouvees.append(_Detection(
+                m.start("val"), m.end("val"), f"affectation d'une valeur littérale à `{nom}`",
+                "Mot de passe en dur dans le code" if mot_de_passe else "Secret en dur dans le code", False,
+            ))
+    return trouvees
+
+
+def _masquer_detections(ligne: str, detections: list[_Detection]) -> str:
+    """Remplace chaque valeur détectée par `abcd****` (les chevauchements sont ignorés)."""
+    retenues: list[_Detection] = []
+    for d in detections:
+        if d.fin > d.debut and all(d.fin <= r.debut or d.debut >= r.fin for r in retenues):
+            retenues.append(d)
+    for d in sorted(retenues, key=lambda d: d.debut, reverse=True):
+        ligne = ligne[:d.debut] + masquer_secret(ligne[d.debut:d.fin]) + ligne[d.fin:]
+    return ligne
+
+
+def _candidat_secret(fichier: str, ligne: int, extrait: str, indice: str, titre: str, certain: bool) -> Candidat:
+    front, test = _est_fichier_front(fichier), _est_fichier_test(fichier)
+    severite, correction = "critique", _CORRECTION_SECRET
+    if front:
+        indice += " ; code envoyé au navigateur : visible par tout visiteur"
+        correction += _CORRECTION_FRONT
+    elif test:
+        severite = "majeure"
+        indice += " ; fichier de test du dépôt : sévérité abaissée à majeure"
+    return _candidat(
+        "sec.secret-en-dur", titre, fichier, ligne, extrait, indice, severite, correction,
+        "OWASP A02 / A07, CWE-798", certain=certain,
+    )
+
+
+def _chemin_relatif(racine: Path, brut: str) -> str:
+    """Chemin d'un résultat gitleaks rendu relatif à la racine ("" s'il sort du dépôt)."""
+    if not brut:
+        return ""
+    chemin = Path(brut)
+    if chemin.is_absolute():
+        try:
+            return chemin.resolve().relative_to(racine).as_posix()
+        except (ValueError, OSError):
+            return ""
+    relatif = brut.replace("\\", "/")
+    return relatif[2:] if relatif.startswith("./") else relatif
+
+
+def _gitleaks(inv: Inventaire, examines: set[str], res: ResultatScan) -> list[tuple[str, int, str, str]] | None:
+    """Lance gitleaks s'il est installé : [(fichier, ligne, extrait masqué, indice)], triés.
+    None si absent ou en erreur : la règle se replie sur ses regex (phrase dans `limites`)."""
+    executable = shutil.which("gitleaks")
+    if not executable:
+        _noter_limite(res, "gitleaks absent : repli sur regex pour les secrets en dur")
+        return None
+    racine = Path(inv.racine).resolve()
+    with tempfile.TemporaryDirectory(prefix="audit-gitleaks-") as dossier:
+        rapport = os.path.join(dossier, "gitleaks.json")
+        commande = [
+            executable, "detect", "--source", str(racine), "--no-git", "--redact", "--no-banner",
+            "--report-format", "json", "--report-path", rapport,
+        ]
+        try:
+            fini = subprocess.run(
+                commande, capture_output=True, text=True, timeout=DELAI_GITLEAKS, cwd=dossier, check=False,
+            )
+        except subprocess.TimeoutExpired:
+            _noter_limite(res, f"gitleaks : délai de {DELAI_GITLEAKS} s dépassé, repli sur regex")
+            return None
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            _noter_limite(res, f"gitleaks en erreur ({type(e).__name__}) : repli sur regex")
+            return None
+        if fini.returncode not in (0, 1):  # 1 = fuites trouvées
+            _noter_limite(res, f"gitleaks en erreur (code {fini.returncode}) : repli sur regex")
+            return None
+        try:
+            with open(rapport, encoding="utf-8") as f:
+                fuites = json.load(f)
+        except (OSError, ValueError):
+            fuites = None
+    if not isinstance(fuites, list):
+        _noter_limite(res, "gitleaks en erreur (rapport illisible) : repli sur regex")
+        return None
+
+    resultats = []
+    for fuite in fuites:
+        if not isinstance(fuite, dict):
+            continue
+        fichier = _chemin_relatif(racine, str(fuite.get("File") or ""))
+        ligne = fuite.get("StartLine")
+        if fichier not in examines or not isinstance(ligne, int) or ligne < 1:
+            continue
+        extrait = str(fuite.get("Match") or "(valeur masquée par gitleaks)")
+        secret = str(fuite.get("Secret") or "")
+        if secret and secret != "REDACTED":  # --redact ignoré par cette version : on masque quand même
+            extrait = extrait.replace(secret, masquer_secret(secret))
+        description = str(fuite.get("Description") or fuite.get("RuleID") or "secret")
+        resultats.append((fichier, ligne, extrait, f"gitleaks : {description}"))
+    return sorted(resultats)
+
+
+def _regle_secret_en_dur(inv: Inventaire, res: ResultatScan) -> None:
+    """sec.secret-en-dur : jetons reconnaissables, clés privées, affectations littérales à password/secret/
+    token/api_key et URL avec mot de passe dans le code et la configuration (gitleaks en plus s'il est installé)."""
+    fichiers = [f for f in inv.fichiers if _est_fichier_secrets(f)]
+    fichiers.sort()
+    fuites = _gitleaks(inv, set(fichiers), res)
+    vus: set[tuple[str, int]] = set()
+    for fichier in fichiers:
+        texte = _lire(inv, fichier, res)
+        if not texte:
+            continue
+        sans_guillemets = _sans_guillemets_autorise(fichier)
+        lignes = texte.splitlines()
+        for i in _lignes_suspectes(texte):
+            detections = _detections(lignes[i], sans_guillemets)
+            if not detections:
+                continue
+            vus.add((fichier, i + 1))
+            premiere = detections[0]
+            res.candidats.append(_candidat_secret(
+                fichier, i + 1, _masquer_detections(lignes[i], detections),
+                premiere.indice, premiere.titre, premiere.certain,
+            ))
+    for fichier, n, extrait, indice in fuites or []:
+        if (fichier, n) not in vus:
+            vus.add((fichier, n))
+            res.candidats.append(_candidat_secret(fichier, n, extrait, indice, "Secret en dur détecté par gitleaks", False))
+    methode = "gitleaks + regex" if fuites is not None else "regex"
+    res.verifications.append(
+        "secrets en dur (clés AWS, Stripe, GitHub, Slack, Google, clés privées, affectations "
+        f"password/secret/token/api_key, URL avec mot de passe) : {len(fichiers)} fichiers examinés, {methode}"
+    )
+
+
 # --- Registre et point d'entrée ----------------------------------------------------------------
 
 Regle = Callable[[Inventaire, ResultatScan], None]
@@ -282,6 +623,7 @@ Regle = Callable[[Inventaire, ResultatScan], None]
 REGLES: list[tuple[str, Regle]] = [
     ("sec.fichier-sensible", _regle_fichier_sensible),
     ("sec.env-hors-gitignore", _regle_env_hors_gitignore),
+    ("sec.secret-en-dur", _regle_secret_en_dur),
 ]
 
 

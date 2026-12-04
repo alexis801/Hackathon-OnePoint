@@ -1,0 +1,7 @@
+# Fixture de test : toutes les valeurs sont factices.
+database:
+  user: app
+  password: "factice-yaml-mdp-77"
+smtp:
+  password: ${SMTP_PASSWORD}
+  token: xxxxxxxxxxxx
