@@ -35,8 +35,12 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - [11h50] Documentation : `CHANGELOG.md` (sous-section P2) et `docs/securite.md` ; un test vérifie que chaque règle `sec.*` y figure
 - [12h07] Règle `sec.secret-en-dur` (jetons AWS/Stripe/GitHub/Slack/Google, clés privées, affectations password/secret/token/api_key, URL avec mot de passe ; gitleaks en plus s'il est installé, repli regex sinon), fixture `sec-secret-en-dur/`, 38 tests de plus (80 dans `tests/test_securite.py`), doc et CHANGELOG
 - [12h38] Règle `sec.sql-concat` (concaténation, template literal `${}`, f-string, `%`/`.format()` Python, interpolation PHP, `sprintf` ; critique si une entrée utilisateur est proche) et helpers `_SOURCES_UTILISATEUR` / `_source_proche` pour les règles d'injection suivantes, fixture `sec-sql-concat/`, 57 tests de plus (137 dans `tests/test_securite.py`), doc et CHANGELOG (`auditeur/axes/securite.py`, `tests/test_securite.py`, `docs/securite.md`)
+- [13h50] `CONSIGNE_JUGE` et `CONSIGNE_ENQUETEUR` définitives (14 et 17 lignes, pour `qwen3.5:4b`, sans répéter les préambules), 9 tests de forme sans LLM (`tests/test_securite.py`), doc §8 de `docs/securite.md` et CHANGELOG
+- [14h05] Règles `sec.xss` (innerHTML/outerHTML, document.write, insertAdjacentHTML, dangerouslySetInnerHTML, v-html, `<%-` EJS, `|safe`, `{{{ }}}`, `echo $_GET`) et `sec.exec-commande` (child_process, eval, new Function, os.system/popen, subprocess shell=True, system/shell_exec/passthru/backticks PHP), fixtures `sec-xss/` et `sec-exec-commande/`, 107 tests de plus (253 dans `tests/test_securite.py`), helpers `_code_seul`/`_arguments`/`_est_constante`/`_gravite_injection` pour les règles suivantes, doc §3/§6/§7 de `docs/securite.md`, nouveau `docs/securite-owasp.md`, CHANGELOG
 
 **Bloqué / besoin de quelqu'un**
+- P4 : `main` cassé par `671ce7a` (renommage `auditeur` → `auditor` incomplet : `audit.py`, `auditor/*.py` et les tests importent encore `auditeur`, `pytest` échoue à la collecte ; contredit aussi `docs/CONTRAT.md`). Terminer ou annuler le renommage. La PR #15 rétablit la PR #14, perdue par ce commit
+- Étape suivante (règles chemin, CORS, cookie, Docker, debug) : ajouter chaque nouvelle règle dans `docs/securite-owasp.md` en plus de `docs/securite.md`
 - P4 : ajouter dans `README.md` un lien vers `docs/securite.md` et `CHANGELOG.md`
 
 **Demandes reçues**

@@ -12,19 +12,19 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from auditeur import enqueteur, juge, llm, rapport, verification
-from auditeur.contrat import AXES, Candidat, Constat, ResultatScan
-from auditeur.inventaire import Inventaire
-from auditeur.rapport import Bilan, BilanAxe
-from auditeur.trace import Trace, definir_trace, trace
+from auditor import enqueteur, juge, llm, rapport, verification
+from auditor.contrat import AXES, Candidat, Constat, ResultatScan
+from auditor.inventaire import Inventaire
+from auditor.rapport import Bilan, BilanAxe
+from auditor.trace import Trace, definir_trace, trace
 
 
 def charger_axe(axe: str):
-    """Le module auditeur.axes.<axe>, ou None s'il n'existe pas encore ou ne s'importe pas."""
+    """Le module auditor.axes.<axe>, ou None s'il n'existe pas encore ou ne s'importe pas."""
     try:
-        return importlib.import_module(f"auditeur.axes.{axe}")
+        return importlib.import_module(f"auditor.axes.{axe}")
     except ModuleNotFoundError as e:
-        if e.name == f"auditeur.axes.{axe}":
+        if e.name == f"auditor.axes.{axe}":
             trace().evenement("axe_absent", axe=axe)
             return None
         trace().evenement("axe_erreur_import", axe=axe, erreur=traceback.format_exc()[-1500:])
@@ -38,7 +38,7 @@ def scanner(axe: str, module, inv: Inventaire) -> tuple[list[Candidat], BilanAxe
     bilan = BilanAxe()
     if module is None or not hasattr(module, "trouver_candidats"):
         bilan.disponible = False
-        bilan.limites.append(f"module `auditeur/axes/{axe}.py` indisponible : axe non analysé")
+        bilan.limites.append(f"module `auditor/axes/{axe}.py` indisponible : axe non analysé")
         return [], bilan
     debut = time.monotonic()
     try:

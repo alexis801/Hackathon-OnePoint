@@ -1,6 +1,6 @@
 # Axe green IT
 
-Module : [`auditeur/axes/greenit.py`](../auditeur/axes/greenit.py). Tests : [`tests/test_greenit.py`](../tests/test_greenit.py), fixtures `tests/fixtures/green-*/`. Méthode et seuils détaillés : la skill [`audit-greenit`](../.claude/skills/audit-greenit/SKILL.md).
+Module : [`auditor/axes/greenit.py`](../auditor/axes/greenit.py). Tests : [`tests/test_greenit.py`](../tests/test_greenit.py), fixtures `tests/fixtures/green-*/`. Méthode et seuils détaillés : la skill [`audit-greenit`](../.claude/skills/audit-greenit/SKILL.md).
 
 Références : [RGESN 2024](https://ecoresponsable.numerique.gouv.fr/publications/referentiel-general-ecoconception/) (Référentiel général d'écoconception de services numériques, MiNumEco) et les 115 bonnes pratiques d'écoconception web de GreenIT.fr. Chaque constat cite son critère dans le champ `reference`.
 

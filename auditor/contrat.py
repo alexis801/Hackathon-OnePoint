@@ -5,7 +5,7 @@ Ne modifier qu'après accord des 4 (règle d'or n°2).
 
 Import conseillé dans un module d'axe :
 
-    from auditeur.contrat import Axe, Candidat, Inventaire, ResultatScan
+    from auditor.contrat import Axe, Candidat, Inventaire, ResultatScan
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from auditeur.inventaire import Inventaire  # noqa: F401  (réexporté pour les modules d'axe)
+from auditor.inventaire import Inventaire  # noqa: F401  (réexporté pour les modules d'axe)
 
 Axe = Literal["accessibilite", "securite", "greenit"]
 Severite = Literal["critique", "majeure", "mineure"]
