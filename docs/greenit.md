@@ -16,26 +16,28 @@ Le scanner est déterministe, sans LLM ni réseau, et ne lit le dépôt qu'à tr
 | Règle | Ce qui est détecté | Certain | Sévérité | Référence |
 | --- | --- | :---: | --- | --- |
 | `green.image-lourde` | Image > 200 Ko / 500 Ko / 1 Mo, vidéo > 2 / 10 / 50 Mo, son > 1 / 5 / 20 Mo | oui | mineure → critique | RGESN 5.2, 5.4 |
-| `green.asset-inutilise` | Média lourd cité nulle part dans le code | oui | mineure, majeure > 1 Mo | RGESN 5.8 |
+| `green.asset-inutilise` | Média lourd cité nulle part dans le code, ni par son nom ni par un chemin dynamique (`avatars/<%= a %>`) | oui | mineure, majeure > 1 Mo | RGESN 5.8 |
 | `green.format-image` | PNG RGB sans transparence > 100 Ko (photo), GIF animé > 100 Ko, BMP, TIFF | oui | mineure, majeure | RGESN 5.1 |
 | `green.format-police` | Police TTF/OTF/EOT sans équivalent WOFF2 | oui | mineure | RGESN 4.8 |
-| `green.image-surdimensionnee` | `<img>` dont la largeur réelle dépasse 2× la largeur affichée (`width` ou CSS `.classe`/`#id`) | oui | mineure, majeure > 200 Ko | RGESN 6.4 |
+| `green.image-surdimensionnee` | `<img>` dont la largeur réelle dépasse 2× la largeur affichée (`width` ou CSS `.classe`/`#id`) ; avec un `src` dynamique, les images du dossier visé | oui | mineure, majeure > 200 Ko | RGESN 6.4 |
 | `green.dependance-inutilisee` | Paquet de `dependencies` (npm) ou de `requirements*.txt` jamais importé | npm : oui | mineure, majeure si lourd | RGESN 6.5 |
-| `green.dependance-lourde` | moment, lodash, jQuery, axios… utilisés 1 à 10 fois (manifeste ou `<script src>`) | non | majeure ≤ 3 usages | RGESN 3.1 |
+| `green.dependance-lourde` | moment, lodash, jQuery, axios… utilisés 1 à 10 fois (manifeste ou `<script src>`) ; Font Awesome complet pour 15 icônes ou moins | non | majeure ≤ 3 usages | RGESN 3.1 |
 | `green.compression-absente` | Express/Fastify sans compression, Flask sans Flask-Compress, nginx sans `gzip on` | non | majeure | RGESN 6.3 |
 | `green.cache-absent` | `express.static` sans `maxAge`, `no-store` appliqué à toutes les réponses | non | mineure, majeure | RGESN 6.2 |
 | `green.polling` | `setInterval` dont le rappel envoie une requête (directement ou via 2 niveaux d'appels) | non | critique ≤ 2 s, majeure < 10 s | GreenIT 115 BP |
 | `green.requete-saisie` | Écouteur `input`/`keyup`/`onChange` qui envoie une requête sans debounce | non | majeure | RGESN 4.9 |
-| `green.requete-boucle` | Requête réseau ou SQL/ORM dans un `for`/`forEach`/`map` (N+1), JS et Python | non | majeure | GreenIT 115 BP |
-| `green.select-sans-limite` | `SELECT *` sans `LIMIT` (hors lecture par `id`), `findAll()` / `.objects.all()` sans limite | non | mineure, majeure sans `WHERE` | GreenIT 115 BP |
+| `green.requete-boucle` | Requête réseau ou SQL/ORM dans un `for`/`forEach`/`map` (N+1), directe ou via une fonction appelée, hors gestionnaires d'événements ; JS et Python | non | majeure | GreenIT 115 BP |
+| `green.select-sans-limite` | `SELECT *` ou `SELECT t.*` sans `LIMIT` (hors lecture par clé unique : `id`, `email`…), `findAll()` / `.objects.all()` sans limite | non | mineure, majeure sans `WHERE` | GreenIT 115 BP |
 | `green.polices` | Plus de 2 familles ou de 4 graisses Google Fonts, plus de 8 fichiers de police | oui | mineure, majeure ≥ 4 familles | RGESN 4.8 |
 | `green.service-tiers` | Traceur, publicité, carte, vidéo ou widget chargé sans action de l'utilisateur | non | majeure (traceur), mineure | RGESN 4.4 |
 | `green.script-bloquant` | `<script src>` dans `<head>` sans `defer`/`async` | oui | mineure | GreenIT 115 BP |
 | `green.lecture-auto` | `<video autoplay>`, `<audio autoplay>`, carrousel `autoplay: true` | balises : oui | majeure, mineure si muet en boucle | RGESN 4.1 |
 | `green.defilement-infini` | `IntersectionObserver` ou écouteur `scroll` qui charge la page suivante | non | majeure | RGESN 4.2 |
-| `green.lazy-loading` | `<img>` (sauf la première de la page) et `<iframe>` sans `loading` | oui | mineure | RGESN 6.5 |
+| `green.lazy-loading` | `<img>` (sauf la première de la page et les images locales de moins de 10 Ko) et `<iframe>` sans `loading` | oui | mineure | RGESN 6.5 |
 | `green.ecouteur-couteux` | Écouteur `scroll`/`resize`/`mousemove` sans throttle ni `requestAnimationFrame` | non | mineure | GreenIT 115 BP |
+| `green.composant-masque` | Carte ou graphique (Leaflet, Google Maps, Chart.js…) initialisé dans un élément masqué par `display: none` | non | majeure | RGESN 6.5 |
 | `green.capteurs` | Géolocalisation, caméra, notifications sollicitées au chargement ; `watchPosition` | non | mineure, majeure si continu | RGESN 6.6, 4.13 |
+| `green.session-systematique` | `express-session` avec `saveUninitialized: true` (et `resave: true`) | non | mineure | RGESN 7.2 |
 | `green.dossier-genere` | `node_modules/`, `dist/`, `build/`… présents et absents des `.gitignore` | oui | mineure, majeure pour `node_modules/` | GreenIT 115 BP |
 | `green.poids-page` | Page dont les ressources locales dépassent 1 Mo ou 40 requêtes | oui | majeure > 1 Mo, critique > 3 Mo | RGESN 6.1 |
 | `green.appel-ia` | Appel à un modèle de langage sans `max_tokens` ou sans cache | non | mineure | RGESN 4.12 |

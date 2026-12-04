@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="/public/css/style.css">
+</head>
+<body>
+  <nav><i class="fa-solid fa-car"></i> <i class="fa-solid fa-user"></i></nav>
+  <div id="carte" class="carte"></div>
+  <% membres.forEach(function (m) { %>
+    <img src="/public/img/avatars/<%= m.avatar %>" class="avatar" alt="">
+  <% }) %>
+  <script src="/public/js/carte.js" defer></script>
+</body>
+</html>

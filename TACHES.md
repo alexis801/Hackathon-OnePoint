@@ -51,9 +51,10 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 ## P3 · Green IT · TODO(prénom)
 
 **En cours**
-- Relecture de l'axe green IT sur `audit-finale` et `audit-05-piscine` (dès qu'ils sont disponibles)
+-
 
 **Fait**
+- [13h45] Relecture sur `audit-finale` et `audit-05-piscine` : faux positifs corrigés (avatars chargés par chemin dynamique, SVG minuscules, lecture par e-mail) ; détections ajoutées (N+1 via fonction appelée, Font Awesome complet, carte Leaflet dans un élément masqué, sessions systématiques, `SELECT t.*`, cartes OpenStreetMap). Résultat avec le juge qwen3.5:4b : `audit-finale` 15 constats dont 3 critiques, aucun vrai problème rejeté ; `audit-05-piscine` (dépôt sobre) 1 constat mineur (`auditeur/axes/greenit.py`, `tests/test_greenit.py`, `tests/fixtures/green-indirect/`, `docs/greenit.md`, `CHANGELOG.md`)
 - [13h20] Toutes les règles green IT (7 prioritaires + bonus, 24 règles `green.*` avec référence RGESN), `CONSIGNE_JUGE` testée avec qwen3.5:4b (3/3 vrais problèmes confirmés sur `audit-00`), fixtures `green-*` dont `green-sain/` (0 candidat), 63 tests (`auditeur/axes/greenit.py`, `tests/test_greenit.py`, `tests/fixtures/green-*/`, `docs/greenit.md`, `CHANGELOG.md`)
 - [12h55] Squelette du module : `AXE`, `trouver_candidats` (registre `REGLES` isolé par try/except), `CONSIGNE_JUGE`, `CONSIGNE_ENQUETEUR`, helpers `_candidat`, `_lire`, `_taille_lisible` ; 11 tests (`auditeur/axes/greenit.py`, `tests/test_greenit.py`)
 - Règles green IT alignées sur le RGESN 2024 : skill `audit-greenit` mise à jour (références RGESN, cache et compression, requêtes à chaque frappe, lecture automatique, défilement infini, bonus) (`.claude/skills/audit-greenit/SKILL.md`)
