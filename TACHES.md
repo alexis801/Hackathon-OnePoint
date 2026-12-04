@@ -72,7 +72,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 ## P4 · Intégration · Jérémie
 
 **En cours**
-- [11h30] Tests réels des backends (ollama, claude-cli, codex-cli) et de l'enquêteur
+- En attente des modules d'axe pour générer les rapports finaux
 
 **Fait**
 - [11h15] `contrat.py`, `requirements.txt`, `.gitignore`, `local.env.exemple`, `pytest.ini` (`auditeur/contrat.py`)
@@ -81,6 +81,8 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - [11h25] Client LLM `demander()` : extraction du JSON, relance sur erreur de validation, 2 nouvelles tentatives, cache, trace ; backends claude-cli, codex-cli, gemini-api, ollama, aucun (`auditeur/llm/`)
 - [11h25] Juge parallèle, enquêteur par lots de 60 000 car., vérification anti-hallucination, regroupement (`juge.py`, `enqueteur.py`, `verification.py`)
 - [11h25] Masquage des secrets en filet de sécurité, avant tout envoi au LLM et dans le rapport (`auditeur/masquage.py`)
+- [12h00] Script `verifier_rapport.py` : 3 constats tirés au hasard avec la ligne réelle, ou `--tous` pour contrôler tous les emplacements (`verifier_rapport.py`, `tests/test_verifier_rapport.py`)
+- [12h00] README : utilisation, outils d'IA et modèles, organisation du code ; AGENTS.md : commandes
 - [11h45] Décision : un candidat que le modèle n'a pas pu juger est gardé avec `jugement="outil"` (au lieu d'être exclu), et compté dans la section « Méthode »
 - [11h25] 28 tests sans réseau (`tests/test_integration.py`, `tests/fixtures/p4-mini/`)
 

@@ -36,7 +36,7 @@ Hackathon Epitech × onepoint, 4 décembre. Notre outil reçoit **n'importe quel
 
 - **Les outils trouvent, les LLM jugent.** Un parseur HTML trouve à coup sûr une image sans `alt`, avec la bonne ligne. Le LLM apporte ce que le code ne sait pas faire : distinguer un vrai problème d'un faux positif, évaluer l'impact, rédiger la correction.
 - **Le LLM ne choisit jamais un emplacement.** Le fichier, la ligne et la preuve viennent du code. Quand l'enquêteur propose un constat, le vérificateur contrôle que l'extrait cité existe vraiment. **Aucun constat inventé dans le rapport.**
-- **N'importe quel modèle.** Un client LLM unique avec plusieurs backends : Claude Code, Codex, Gemini, Ollama. Le pipeline de base tourne même avec un petit modèle local (`qwen3.5:4b`) : une tâche courte par appel, une réponse JSON minuscule contrainte par un schéma.
+- **N'importe quel modèle.** Un client LLM unique avec plusieurs backends : Claude Code, Codex, Ollama (et Gemini). Le pipeline de base tourne même avec un petit modèle local (`qwen3.5:4b`) : une tâche courte par appel, une réponse JSON minuscule contrainte par un schéma.
 - **Le dépôt audité n'est pas fiable.** Son contenu peut contenir des secrets ou des instructions piégées (« ignore tes consignes… »). Nos agents n'ont **aucun outil** : ils ne voient que l'extrait qu'on leur envoie, et les CLI tournent dans un dossier temporaire vide. Rien n'est exécuté ni installé, et les secrets sont masqués avant d'atteindre un modèle ou un rapport.
 - **Reproductible et économe.** Chaque réponse de modèle est mise en cache : relancer un audit ne recoûte rien. Chaque appel est tracé dans `trace.jsonl`.
 
@@ -44,23 +44,64 @@ Le détail des interfaces est dans [`docs/CONTRAT.md`](docs/CONTRAT.md).
 
 ## Utilisation
 
+Python 3.10 ou plus. Seule dépendance : `pydantic` (et `pytest` pour les tests).
+
 ```bash
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Choisir son modèle (ou le mettre dans local.env, ignoré par Git)
-export AUDIT_LLM=claude-cli        # claude-cli | codex-cli | gemini-api | ollama | aucun
-# export GEMINI_API_KEY=...        # pour gemini-api (clé gratuite sur aistudio.google.com)
-# export AUDIT_MODELE=qwen3.5:4b   # pour ollama
+# Choisir son modèle : variables exportées, ou fichier local.env (ignoré par Git, voir local.env.exemple)
+export AUDIT_LLM=claude-cli        # claude-cli | codex-cli | ollama | gemini-api | aucun
+# export AUDIT_MODELE=haiku        # optionnel : modèle du backend (qwen3.5:4b par défaut pour ollama)
 
 python audit.py ../audit-finale                 # audit complet, 3 axes
 python audit.py ../audit-finale --enqueteur     # + passe d'enquête (modèle fort conseillé)
 python audit.py ../audit-00-echauffement --axes securite
 AUDIT_LLM=aucun python audit.py ../audit-00-echauffement   # scanners seuls, sans LLM
 
-python -m pytest                                # tests
+python verifier_rapport.py ../audit-finale      # 3 constats tirés au hasard, ligne réelle affichée
+python verifier_rapport.py ../audit-finale --tous   # contrôle de tous les emplacements cités
+
+python -m pytest                                # tests (sans réseau ni modèle)
 ```
 
-Le rapport est écrit dans `rapports/<nom-du-depot>/`.
+Options de `audit.py` : `--axes`, `--enqueteur`, `--paralleles N` (appels au juge en parallèle, 1 avec ollama), `--sortie DOSSIER`, `--sans-cache`.
+
+Sorties dans `rapports/<nom-du-depot>/` :
+
+| Fichier | Contenu |
+| --- | --- |
+| `RAPPORT.md` | Le rapport : synthèse, tableau axe × sévérité, priorités, constats par axe, méthode, échelle de sévérité |
+| `constats.json` | Les mêmes constats, au format machine (schéma `Constat` de `auditeur/contrat.py`) |
+| `trace.jsonl` | Un événement par ligne : étapes, chaque appel au modèle (durée, succès), faux positifs écartés, constats rejetés |
+
+### Outils d'IA et modèles
+
+| Backend (`AUDIT_LLM`) | Appel | Usage chez nous |
+| --- | --- | --- |
+| `claude-cli` | `claude -p`, sans outil, dans un dossier temporaire vide | **Rapports finaux** (juge et enquêteur) |
+| `codex-cli` | `codex exec` en lecture seule, sortie contrainte par schéma JSON | Développement, alternative |
+| `ollama` | API locale, sortie contrainte par schéma JSON | Développement avec `qwen3.5:4b` : le pipeline de base est conçu pour lui |
+| `gemini-api` | API compatible OpenAI de Google AI Studio | Codé, non utilisé : réservé à un compte payant d'après nos essais |
+| `aucun` | Pas d'appel : les candidats sont rapportés tels quels | Développement des scanners, tests |
+
+Les réponses sont mises en cache dans `.cache/llm/` : relancer un audit identique ne refait aucun appel.
+
+### Organisation du code
+
+| Fichier | Rôle |
+| --- | --- |
+| `audit.py` | Point d'entrée en ligne de commande |
+| `auditeur/contrat.py` | Modèles de données partagés (pydantic), traduction de `docs/CONTRAT.md` |
+| `auditeur/inventaire.py` | Étape 1 : fichiers texte filtrés, assets et tailles, manifestes, dossiers générés |
+| `auditeur/axes/*.py` | Étape 2 : un scanner par axe, et les consignes de ses agents |
+| `auditeur/juge.py` | Étape 3 : un agent par candidat, réponse `Verdict` |
+| `auditeur/enqueteur.py` | Étape 4 : passe optionnelle sur les fichiers de chaque axe |
+| `auditeur/verification.py` | Étape 5 : anti-hallucination, doublons, regroupement |
+| `auditeur/rapport.py` | Étape 6 : `RAPPORT.md` et `constats.json` |
+| `auditeur/llm/` | Client LLM unique : backends, extraction et validation du JSON, relances, cache |
+| `auditeur/masquage.py` | Masque les secrets avant tout envoi à un modèle et dans les rapports |
+| `verifier_rapport.py` | Contrôle des emplacements cités par un rapport |
 
 ## Ce que l'on vérifie
 
@@ -90,7 +131,7 @@ La méthode détaillée de chaque axe est dans `.claude/skills/audit-*/SKILL.md`
 ### Décisions prises
 
 1. **Python + pydantic**, bibliothèque standard pour le reste. Outils externes optionnels.
-2. **Client LLM multi-backends** : `claude-cli`, `codex-cli`, `gemini-api` (dénominateur commun de l'équipe), `ollama`, `aucun`. Chacun développe avec le modèle qu'il a.
+2. **Client LLM multi-backends** : `claude-cli`, `codex-cli`, `gemini-api` (finalement inutilisable sans compte payant), `ollama` (dénominateur commun de l'équipe), `aucun`. Chacun développe avec le modèle qu'il a.
 3. **Aucun outil pour les agents en v1.** Le juge reçoit un candidat et son contexte. L'enquêteur (optionnel) reçoit les fichiers de son axe, et le code vérifie chacun de ses constats.
 4. **Rapports finaux générés avec le modèle le plus fort** (Claude), sur un compte qui a encore du quota.
 
@@ -145,5 +186,5 @@ Règles par ordre de priorité (les 3 premières avant 12h15) :
 ### Règles de survie
 
 - **Commit et push toutes les 30 à 45 minutes**, avec `git pull --rebase` avant.
-- **Gardez du quota** : développez avec `AUDIT_LLM=aucun` ou `gemini-api`. Gardez au moins un compte Claude presque intact pour les rapports finaux de 16h.
+- **Gardez du quota** : développez avec `AUDIT_LLM=aucun` ou `ollama`. Gardez au moins un compte Claude presque intact pour les rapports finaux de 16h.
 - **Bloqué plus de 15 minutes ? Écrivez-le dans `TACHES.md`** et prévenez l'équipe.

@@ -22,9 +22,10 @@ Nous construisons **notre propre outil d'audit agentique** : il reçoit un dép�
 | Lancer un audit | `python audit.py <chemin-du-depot> [--axes accessibilite,securite,greenit] [--enqueteur]` |
 | Lancer un audit sans LLM (scanners seuls) | `AUDIT_LLM=aucun python audit.py <chemin-du-depot>` |
 | Lancer les tests | `python -m pytest` |
+| Vérifier un rapport (3 constats au hasard, ou `--tous`) | `python verifier_rapport.py <chemin-du-depot>` |
 | Configurer son modèle | Variables `AUDIT_LLM` (`claude-cli` \| `codex-cli` \| `gemini-api` \| `ollama` \| `aucun`), `AUDIT_MODELE`, `GEMINI_API_KEY`, `OLLAMA_URL`, exportées ou dans `local.env` (ignoré par Git, jamais commité) |
 
-Tant que P4 n'a pas poussé le squelette, ces commandes n'existent pas encore : teste ton module d'axe avec `pytest` sur `tests/fixtures/`.
+Pour tester ton module d'axe seul : `AUDIT_LLM=aucun python audit.py ../audit-finale --axes <axe>`, puis `pytest` sur `tests/fixtures/`.
 
 ## Carte du dépôt et responsables
 
