@@ -1,0 +1,2 @@
+# La trace de chaque audit ne se commite pas.
+reports/*/trace.jsonl

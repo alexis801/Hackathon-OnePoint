@@ -2,7 +2,7 @@
 
 Documentation de référence du module `auditor/axes/securite.py` (rôle P2). Historique : [`CHANGELOG.md`](../CHANGELOG.md). Correspondance règle → OWASP Top 10 → CWE : [`securite-owasp.md`](securite-owasp.md).
 
-**Sommaire** : [1. Rôle](#1-rôle-de-laxe) · [2. Garanties](#2-garanties) · [3. Architecture](#3-architecture-du-module) · [4. Ajouter une règle](#4-ajouter-une-règle) · [5. Outils externes](#5-outils-externes-optionnels) · [6. Règles](#6-règles) · [7. Fiches](#7-fiches) · [8. Consignes LLM](#8-consignes-llm) · [9. Lancer l'axe seul](#9-lancer-laxe-seul)
+**Sommaire** : [1. Rôle](#1-rôle-de-laxe) · [2. Garanties](#2-garanties) · [3. Architecture](#3-architecture-du-module) · [4. Ajouter une règle](#4-ajouter-une-règle) · [5. Outils externes](#5-outils-externes-optionnels) · [6. Règles](#6-règles) · [7. Fiches](#7-fiches) · [8. Consignes LLM](#8-consignes-llm) · [9. Lancer l'axe seul](#9-lancer-laxe-seul) · [10. Agent sécurité](#10-agent-sécurité)
 
 Fiches §7 : [fichier-sensible](#secfichier-sensible) · [env-hors-gitignore](#secenv-hors-gitignore) · [secret-en-dur](#secsecret-en-dur) · [sql-concat](#secsql-concat) · [xss](#secxss) · [exec-commande](#secexec-commande) · [chemin-entree](#secchemin-entree) · [cors-ouvert](#seccors-ouvert) · [cookie-sans-httponly](#seccookie-sans-httponly) · [docker-root](#secdocker-root) · [debug-actif](#secdebug-actif) · [hash-faible](#sechash-faible) · [dependance-vulnerable](#secdependance-vulnerable) · [dependance-abandonnee](#secdependance-abandonnee) · [version-non-figee](#secversion-non-figee)
 
@@ -591,4 +591,37 @@ Limite : les tests vérifient la forme des consignes, pas leur effet. Leur quali
 ```bash
 python -m pytest tests/test_securite.py
 AUDIT_LLM=aucun python audit.py <dépôt> --axes securite
+```
+
+## 10. Agent sécurité
+
+`agents/security/` produit des rapports JSON dans la même enveloppe que [`agents/Template.json`](../agents/Template.json) et que l'agent accessibilité (`schema_version`, `agent`, `project`, `summary`, `findings`, `mappings`, `manual_checks`, `limitations`). Mode d'emploi complet : [`agents/security/README.md`](../agents/security/README.md).
+
+| Fichier | Rôle |
+| --- | --- |
+| `main.py` | CLI ; ajoute la racine au `sys.path`, configure le modèle, installe la trace, écrit `agent-juge.json` |
+| `agent/schemas.py` | Enveloppe commune (`Finding` identique à l'accessibilité), `SecurityMapping`, table `SEVERITES` |
+| `agent/project.py` | `construire_inventaire(chemin)` : `Inventaire.depuis`, refuse un dossier inexistant |
+| `agent/llm.py` | Façade sur `auditor.llm` : `configurer()`, `sans_modele()` ; tous les backends de `AUDIT_LLM` |
+| `agent/agents.py` | `agent_juge(inv, projet, paralleles)` → `ResultatAgent(rapport, constats, regles)` ; conversion `Constat` → `Finding` réutilisable |
+
+Agent juge : `orchestrateur.scanner("securite", …)` (verifications → `manual_checks`, limites → `limitations`), puis `juge.juger` sur les candidats non certains avec `CONSIGNE_JUGE`. Les ids sont `SEC-JUGE-001`, `SEC-JUGE-002`… ; `regles` garde la correspondance id → `sec.*` pour l'agent conformité, puisque `Finding` n'a pas de champ règle.
+
+| Sévérité du contrat | `severity` |
+| --- | --- |
+| critique | `critical` |
+| majeure | `high` |
+| mineure | `medium` |
+
+| Origine | `verification` | `confidence` |
+| --- | --- | --- |
+| Candidat `certain=True` | `automated` | `high` |
+| Confirmé par le juge (`jugement="llm"`) | `mixed` | `medium` |
+| Échec du modèle (`jugement="outil"`) ou `AUDIT_LLM=aucun` | `automated` | `low` |
+
+`code_evidence`, `explanation` et `recommendation` repassent par `auditor.masquage.masquer`. Sans modèle, `limitations` contient « aucun modèle configuré : candidats non jugés, faux positifs possibles ». L'enquêteur et l'agent conformité sont à venir ; `--enqueteur` est déjà accepté et noté dans `limitations`.
+
+```bash
+AUDIT_LLM=aucun python agents/security/main.py tests/fixtures/sec-secret-en-dur --sortie /tmp/sec
+python -m pytest tests/test_agent_security.py
 ```
