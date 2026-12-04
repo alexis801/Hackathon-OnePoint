@@ -528,3 +528,43 @@ def test_petites_images_sans_lazy_ignorees(tmp_path):
     (tmp_path / "vague.svg").write_text("<svg/>", encoding="utf-8")
     ecrire_binaire(tmp_path / "photo.jpg", 80 * Ko, b"\xff\xd8")
     assert emplacements(scanner(tmp_path), "green.lazy-loading") == {("index.html", 3)}
+
+
+# --- Sous-agents enquêteurs « front » et « back » ---------------------------------------------
+
+
+def test_sous_agents_declares():
+    from auditor import enqueteur
+
+    sous = enqueteur.sous_enqueteurs(greenit)
+    assert [nom for nom, _, _ in sous] == ["front", "back"]
+    for nom, consigne, cible in sous:
+        assert consigne.strip() and len(consigne.splitlines()) <= 20  # règle d'or n°7
+        assert f"« {nom} »" in consigne
+        assert callable(cible.FICHIERS_ENQUETEUR)
+
+
+def test_repartition_front_back():
+    from auditor import enqueteur
+
+    inv = Inventaire(FIXTURES / "green-indirect")
+    fichiers = {nom: enqueteur.fichiers_pour("greenit", inv, cible) for nom, _, cible in enqueteur.sous_enqueteurs(greenit)}
+    assert fichiers == {
+        "front": ["public/css/style.css", "public/js/carte.js", "views/liste.ejs"],
+        "back": ["routes/trajets.js", "server.js"],
+    }
+    assert sorted(greenit.FICHIERS_ENQUETEUR(inv)) == sorted(fichiers["front"] + fichiers["back"])  # repli
+
+
+def test_repartition_js_sans_dossier_parlant(tmp_path):
+    (tmp_path / "index.html").write_text('<script src="interface.js" defer></script>\n', encoding="utf-8")
+    (tmp_path / "interface.js").write_text("const x = 1;\n", encoding="utf-8")                 # chargé par la page
+    (tmp_path / "widget.js").write_text("document.body.append('x');\n", encoding="utf-8")      # API du navigateur
+    (tmp_path / "index.js").write_text('const app = require("express")();\napp.listen(3000);\n', encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/index.test.js").write_text("test('x', () => {});\n", encoding="utf-8")  # jamais envoyé
+    (tmp_path / "README.md").write_text("# Projet\n", encoding="utf-8")
+    assert greenit._repartition(Inventaire(tmp_path)) == {
+        "front": ["index.html", "interface.js", "widget.js"],
+        "back": ["index.js"],
+    }

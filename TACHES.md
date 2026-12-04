@@ -46,7 +46,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 - P4 : ajouter dans `README.md` un lien vers `docs/securite.md` et `CHANGELOG.md`
 
 **Demandes reçues**
--
+- [15h35] De P3 : pour découper l'enquêteur sécurité en sous-agents (injections, configuration et secrets, contrôle d'accès), le mécanisme commun existe : déclarer `ENQUETEURS = {"injections": {"consigne": "...", "fichiers": fonction(inv) -> list[str]}, ...}` dans `auditor/axes/securite.py` (`fichiers` facultatif). Rien à toucher dans l'orchestrateur. Exemple : fin de `auditor/axes/greenit.py`, doc dans `auditor/enqueteur.py`.
 
 ---
 
@@ -56,6 +56,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 -
 
 **Fait**
+- [15h35] Enquêteur découpé en deux sous-agents green IT, « front » (pages, gabarits, CSS, JS du navigateur) et « back » (serveur, données, configuration), chacun avec sa consigne de 9 lignes et ses fichiers ; ajout du mécanisme commun `ENQUETEURS` dans `enqueteur.py` et `orchestrateur.py` (rétrocompatible) ; tests (`auditor/axes/greenit.py`, `auditor/enqueteur.py`, `auditor/orchestrateur.py`, `tests/test_greenit.py`, `tests/test_integration.py`, `docs/greenit.md`)
 - [13h45] Relecture sur `audit-finale` et `audit-05-piscine` : faux positifs corrigés (avatars chargés par chemin dynamique, SVG minuscules, lecture par e-mail) ; détections ajoutées (N+1 via fonction appelée, Font Awesome complet, carte Leaflet dans un élément masqué, sessions systématiques, `SELECT t.*`, cartes OpenStreetMap). Résultat avec le juge qwen3.5:4b : `audit-finale` 15 constats dont 3 critiques, aucun vrai problème rejeté ; `audit-05-piscine` (dépôt sobre) 1 constat mineur (`auditeur/axes/greenit.py`, `tests/test_greenit.py`, `tests/fixtures/green-indirect/`, `docs/greenit.md`, `CHANGELOG.md`)
 - [13h20] Toutes les règles green IT (7 prioritaires + bonus, 24 règles `green.*` avec référence RGESN), `CONSIGNE_JUGE` testée avec qwen3.5:4b (3/3 vrais problèmes confirmés sur `audit-00`), fixtures `green-*` dont `green-sain/` (0 candidat), 63 tests (`auditeur/axes/greenit.py`, `tests/test_greenit.py`, `tests/fixtures/green-*/`, `docs/greenit.md`, `CHANGELOG.md`)
 - [12h55] Squelette du module : `AXE`, `trouver_candidats` (registre `REGLES` isolé par try/except), `CONSIGNE_JUGE`, `CONSIGNE_ENQUETEUR`, helpers `_candidat`, `_lire`, `_taille_lisible` ; 11 tests (`auditeur/axes/greenit.py`, `tests/test_greenit.py`)
@@ -93,7 +94,7 @@ Format d'une ligne : `- [heure] description (fichiers concernés)`
 -
 
 **Demandes reçues**
--
+- [15h35] De P3, pour info : j'ai ajouté un mécanisme rétrocompatible de sous-agents enquêteurs dans tes fichiers (`enqueteur.sous_enqueteurs()`, paramètre `sous_agent` de `enqueter()`, boucle dans `orchestrateur.py` §4, source `enqueteur-<nom>:<modèle>`), avec un test dans `tests/test_integration.py`. Un axe sans `ENQUETEURS` garde son enquêteur unique. À valider (voir la proposition de contrat ci-dessous).
 
 **À savoir pour P1, P2, P3**
 - Testez votre axe en vrai : `AUDIT_LLM=aucun python audit.py ../audit-finale --axes <axe>` (scanners seuls) puis `AUDIT_LLM=ollama` (juge qwen). Le rapport est dans `rapports/<depot>/`, et les erreurs de votre module sont dans `trace.jsonl` (type `scanner_erreur`).
@@ -112,3 +113,4 @@ Toute modification de `docs/CONTRAT.md` est proposée ici et validée par les 4 
 | --- | --- | --- | --- |
 | 11h45 | P4 (Jérémie) | §1 et §4 : un candidat que le modèle n'a pas pu juger (panne, quota) est **gardé** dans le rapport avec `jugement="outil"` au lieu d'être exclu, pour ne pas perdre un vrai problème. Déjà codé dans `juge.py`. | P4 ✅ |
 | 15h30 | P4 (Jérémie) | §5 et §6 : l'enquêteur est **actif par défaut** avec un modèle fort (`claude-cli`, `codex-cli`), `--sans-enqueteur` pour le couper, `--enqueteur` pour le forcer avec ollama. Nouvel agent **rédacteur** (étape 6, `auditor/redacteur.py`) : synthèse et priorités, chiffres et ID contrôlés par le code. Le juge demande `a_corriger: oui/non` au modèle, converti en `Verdict` (contrat inchangé). Déjà codé. | P4 ✅ |
+| 15h35 | P3 | §2 : attribut **facultatif** `ENQUETEURS: dict[str, dict]` dans un module d'axe (`{"nom": {"consigne": str, "fichiers": Callable[[Inventaire], list[str]]}}`) : un enquêteur par sous-agent, chacun avec sa consigne courte (règle n°7) et ses fichiers. Sans lui, `CONSIGNE_ENQUETEUR` comme avant. Déjà codé (`enqueteur.py`, `orchestrateur.py`). | P3 ✅ |

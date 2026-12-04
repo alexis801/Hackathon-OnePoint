@@ -3,11 +3,22 @@
 Il reçoit les fichiers source de son axe, numérotés, par lots de 60 000 caractères au plus, et la liste
 des constats déjà trouvés. Ses constats passent ensuite par verification.py : tout extrait introuvable
 à la ligne citée est rejeté.
+
+Un axe peut se découper en sous-agents spécialisés en déclarant, dans son module :
+
+    ENQUETEURS = {
+        "front": {"consigne": "...", "fichiers": lambda inv: [...]},   # fichiers : facultatif
+        "back": {"consigne": "...", "fichiers": lambda inv: [...]},
+    }
+
+Chaque sous-agent a sa consigne courte et ne voit que ses fichiers. Sans ENQUETEURS, l'axe garde un seul
+enquêteur (CONSIGNE_ENQUETEUR, et FICHIERS_ENQUETEUR s'il existe).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 from auditor import llm
 from auditor.contrat import Constat, ConstatEnqueteur, RapportEnqueteur
@@ -50,6 +61,18 @@ def fichiers_pour(axe: str, inv: Inventaire, module=None) -> list[str]:
     return [f for f in inv.fichiers if Path(f).suffix.lower() in ext or Path(f).name in noms]
 
 
+def sous_enqueteurs(module) -> list[tuple[str, str, object]]:
+    """(nom, consigne, cible) de chaque sous-agent de l'axe ; `cible` porte FICHIERS_ENQUETEUR pour fichiers_pour().
+    Un seul enquêteur sans nom si le module ne déclare pas ENQUETEURS."""
+    sous = getattr(module, "ENQUETEURS", None) if module is not None else None
+    if isinstance(sous, dict) and sous:
+        return [
+            (str(nom), str(spec.get("consigne", "")), SimpleNamespace(FICHIERS_ENQUETEUR=spec.get("fichiers")))
+            for nom, spec in sous.items() if isinstance(spec, dict)
+        ]
+    return [("", getattr(module, "CONSIGNE_ENQUETEUR", "") if module is not None else "", module)]
+
+
 def lots(fichiers: list[str], inv: Inventaire) -> list[str]:
     """Découpe en lots de TAILLE_LOT caractères. Un fichier trop gros est tronqué (et signalé)."""
     resultat: list[str] = []
@@ -79,8 +102,10 @@ def resume_constats(constats: list[Constat]) -> str:
     return "\n".join(lignes)
 
 
-def enqueter(axe: str, inv: Inventaire, consigne_axe: str, deja: list[Constat], module=None) -> list[Constat]:
-    """Une passe par axe. Renvoie des constats NON vérifiés : verification.verifier_enqueteur() doit suivre."""
+def enqueter(axe: str, inv: Inventaire, consigne_axe: str, deja: list[Constat], module=None,
+             sous_agent: str = "") -> list[Constat]:
+    """Une passe par axe (ou par sous-agent de l'axe). Renvoie des constats NON vérifiés :
+    verification.verifier_enqueteur() doit suivre."""
     fichiers = fichiers_pour(axe, inv, module)
     if not fichiers:
         return []
@@ -91,21 +116,23 @@ def enqueter(axe: str, inv: Inventaire, consigne_axe: str, deja: list[Constat], 
     sortie: list[Constat] = []
     paquets = lots(fichiers, inv)
     for i, lot in enumerate(paquets, 1):
-        print(f"  enquêteur {axe} : lot {i}/{len(paquets)}", flush=True)
+        nom = f"{axe} · {sous_agent}" if sous_agent else axe
+        print(f"  enquêteur {nom} : lot {i}/{len(paquets)}", flush=True)
         message = f"Constats déjà trouvés (ne pas répéter) :\n{resume_constats(deja_axe)}\n\nFichiers :\n\n{lot}"
         try:
             rapport = llm.demander(consigne, message, RapportEnqueteur, regle=axe, etape="enqueteur")
         except llm.ErreurLLM as e:
             trace().compter("enqueteur_echecs")
-            trace().evenement("enqueteur_echec", axe=axe, lot=i, erreur=str(e)[:300])
+            trace().evenement("enqueteur_echec", axe=axe, sous_agent=sous_agent, lot=i, erreur=str(e)[:300])
             continue
         for ce in rapport.constats:
-            sortie.append(_vers_constat(axe, prefixe, ce, cfg.description))
-    trace().evenement("enqueteur", axe=axe, fichiers=len(fichiers), lots=len(paquets), proposes=len(sortie))
+            sortie.append(_vers_constat(axe, prefixe, ce, cfg.description, sous_agent))
+    trace().evenement("enqueteur", axe=axe, sous_agent=sous_agent, fichiers=len(fichiers), lots=len(paquets),
+                      proposes=len(sortie))
     return sortie
 
 
-def _vers_constat(axe: str, prefixe: str, ce: ConstatEnqueteur, modele: str) -> Constat:
+def _vers_constat(axe: str, prefixe: str, ce: ConstatEnqueteur, modele: str, sous_agent: str = "") -> Constat:
     regle = ce.regle.strip() or "divers"
     if not regle.startswith(prefixe + "."):
         regle = f"{prefixe}.{regle.split('.', 1)[-1]}"
@@ -114,5 +141,6 @@ def _vers_constat(axe: str, prefixe: str, ce: ConstatEnqueteur, modele: str) -> 
         emplacements=[{"fichier": ce.fichier.strip().removeprefix("./"), "ligne": ce.ligne}],
         probleme=ce.probleme,
         preuve=ce.extrait,  # vérifié puis masqué par verification.py
-        correction=ce.correction, source=f"enqueteur:{modele}", jugement="llm", modele=modele,
+        correction=ce.correction, source=f"enqueteur{'-' + sous_agent if sous_agent else ''}:{modele}",
+        jugement="llm", modele=modele,
     )

@@ -378,3 +378,33 @@ def test_redacteur_id_invente_a_quatre_chiffres_rejete():
     from auditor import redacteur
     brancher([redaction_json(["SEC-001"], synthese="Le pire est SEC-0042, à corriger avant tout le reste du dépôt.")])
     assert redacteur.rediger(_constats_numerotes()) is None
+
+
+def test_enqueteur_decoupe_en_sous_agents(tmp_path, monkeypatch):
+    """Un axe qui déclare ENQUETEURS : un appel par sous-agent, chacun avec sa consigne et ses fichiers."""
+    def constat(regle, ligne, extrait):
+        return {"regle": regle, "titre": regle, "severite": "mineure", "fichier": "src/server.js", "ligne": ligne,
+                "extrait": extrait, "probleme": "p", "correction": "c"}
+
+    sous_agents = {
+        "front": {"consigne": "CONSIGNE FRONT", "fichiers": lambda inv: ["index.html"]},
+        "back": {"consigne": "CONSIGNE BACK", "fichiers": lambda inv: ["src/server.js"]},
+    }
+    modules = {"greenit": faux_axe("greenit", [], ENQUETEURS=sous_agents)}
+
+    def repondre(consigne, message):
+        if "rédacteur" in consigne:  # agent rédacteur, appelé en fin de pipeline
+            return redaction_json(["GREEN-001"], synthese="Le serveur fait un travail inutile à chaque requête "
+                                                          "et gaspille de l'énergie (GREEN-001).")
+        if "CONSIGNE FRONT" in consigne:
+            assert "=== index.html ===" in message and "src/server.js" not in message
+            return json.dumps({"constats": []})
+        assert "CONSIGNE BACK" in consigne and "=== src/server.js ===" in message and "index.html" not in message
+        return json.dumps({"constats": [constat("green.route", 5, 'app.get("/user", (req, res) => {')]})
+
+    md, constats, faux = lancer(tmp_path, monkeypatch, modules, backend="claude-cli", reponses=repondre,
+                                avec_enqueteur=True, axes=["greenit"])
+    assert sum("CONSIGNE FRONT" in c or "CONSIGNE BACK" in c for c, _ in faux.appels) == 2
+    assert [(c["regle"], c["source"]) for c in constats] == [("green.route", "enqueteur-back:claude-cli:faux")]
+    traces = (tmp_path / "p4-mini" / "trace.jsonl").read_text()
+    assert '"sous_agent": "front"' in traces and '"sous_agent": "back"' in traces
